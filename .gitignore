@@ -1,0 +1,40 @@
+# Gradle & Build Outputs
+.gradle/
+.kotlin/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local SDK & Secrets (NEVER commit)
+local.properties
+.env
+.env.*
+*.jks
+*.keystore
+google-services.json
+
+# Private Reference Documents (Do not push to GitHub)
+*.pdf
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+output-metadata.json
+
+# Compiled Android Artifacts & Logs
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+*.log
+
+# OS Files
+.DS_Store
+Thumbs.db
