@@ -13,14 +13,34 @@ enum class AppLanguage(val code: String, val displayName: String) {
 enum class LifePriority(
     val emoji: String,
     val titleBn: String,
-    val titleEn: String
+    val titleEn: String,
+    val subFocus: String = ""
 ) {
-    SPIRITUALITY("🕌", "আধ্যাত্মিকতা (Spirituality)", "Spirituality"),
-    RELATIONSHIP("❤️", "সম্পর্ক (Relationship)", "Relationship"),
-    FINANCE("💰", "আর্থিক (Finance)", "Finance"),
-    HEALTH_WELLBEING("🧘", "স্বাস্থ্য ও সুস্থতা", "Health & Wellbeing"),
-    ACADEMIC_SKILL_CAREER("📚", "একাডেমিক / স্কিল / ক্যারিয়ার", "Academic / Skill / Career"),
-    PERSONAL_DEVELOPMENT("🌱", "ব্যক্তিগত উন্নয়ন", "Personal Development")
+    SPIRITUAL("🕌", "আধ্যাত্মিকতা", "Spiritual"),
+    CAREER_PROFESSIONAL("💼", "ক্যারিয়ার ও পেশা", "Career & Professional"),
+    FINANCIAL("💰", "আর্থিক", "Financial"),
+    ACADEMIC_JOB("🎓", "একাডেমিক / জব", "Academic / Job"),
+    SELF_GROWTH("📈", "আত্ম-উন্নয়ন", "Self Growth"),
+    HEALTH("💪", "স্বাস্থ্য", "Health"),
+    PERSONAL_GOALS(
+        emoji = "🤲",
+        titleBn = "ব্যক্তিগত লক্ষ্য",
+        titleEn = "Personal Goals",
+        subFocus = "Personal Fulfilment, Relationship, Contribute to Ummah"
+    );
+
+    companion object {
+        fun fromStored(raw: String): LifePriority = when (raw.trim().uppercase()) {
+            "SPIRITUAL", "SPIRITUALITY" -> SPIRITUAL
+            "CAREER_PROFESSIONAL" -> CAREER_PROFESSIONAL
+            "FINANCIAL", "FINANCE" -> FINANCIAL
+            "ACADEMIC_JOB", "ACADEMIC_SKILL_CAREER" -> ACADEMIC_JOB
+            "SELF_GROWTH", "PERSONAL_DEVELOPMENT" -> SELF_GROWTH
+            "HEALTH", "HEALTH_WELLBEING" -> HEALTH
+            "PERSONAL_GOALS", "RELATIONSHIP" -> PERSONAL_GOALS
+            else -> SPIRITUAL
+        }
+    }
 }
 
 enum class GoalHorizon(
@@ -37,14 +57,28 @@ enum class GoalHorizon(
 
 enum class GoalPriorityRank(
     val titleBn: String,
-    val titleEn: String
+    val titleEn: String,
+    val weightPercent: Int
 ) {
-    PRIMARY_MUST_DO("১ম প্রাধান্য • Must Do", "1st Priority • Must Do"),
-    SECONDARY_IMPORTANT("২য় প্রাধান্য • Important", "2nd Priority • Important")
+    PRIMARY_MUST_DO("১ম প্রাধান্য • Must Do", "1st Priority • Must Do", 70),
+    SECONDARY_IMPORTANT("২য় প্রাধান্য • Important", "2nd Priority • Important", 30)
+}
+
+enum class GoalCreationScope {
+    FULL_CASCADE,
+    QUARTERLY_ONLY,
+    WEEKLY_ONLY,
+    MONTHLY_ONLY
+}
+
+enum class HabitMeasurementMode(val titleBn: String, val titleEn: String) {
+    CHECKBOX("সাধারণ টিক (হ্যাঁ/না)", "Simple Check (Yes/No)"),
+    MEASURABLE("সংখ্যাভিত্তিক (গোলের মতো)", "Measurable (Like Goals)")
 }
 
 enum class HabitTier(
-    val maxRecommended: Int?,
+    val maxRecommended: Int,
+    val weightPercent: Int,
     val titleBn: String,
     val titleEn: String,
     val subtitleBn: String,
@@ -52,24 +86,27 @@ enum class HabitTier(
 ) {
     FIRST_MUST_DO(
         maxRecommended = 3,
+        weightPercent = 50,
         titleBn = "১ম প্রাধান্য — Must Do",
         titleEn = "1st Priority — Must Do",
-        subtitleBn = "১–৩টি বাধ্যতামূলক নিয়মিত অভ্যাস",
-        subtitleEn = "1–3 mandatory daily/weekly habits"
+        subtitleBn = "১–৩টি বাধ্যতামূলক অভ্যাস (৫০%)",
+        subtitleEn = "1–3 mandatory habits (50%)"
     ),
     SECOND_IMPORTANT(
         maxRecommended = 3,
+        weightPercent = 40,
         titleBn = "২য় প্রাধান্য — Important",
         titleEn = "2nd Priority — Important",
-        subtitleBn = "১–৩টি গুরুত্বপূর্ণ অভ্যাস",
-        subtitleEn = "1–3 important habits to maintain"
+        subtitleBn = "১–৩টি গুরুত্বপূর্ণ অভ্যাস (৪০%)",
+        subtitleEn = "1–3 important habits (40%)"
     ),
     THIRD_GOOD_TO_DO(
-        maxRecommended = null,
+        maxRecommended = 3,
+        weightPercent = 10,
         titleBn = "৩য় প্রাধান্য — Good to Do",
         titleEn = "3rd Priority — Good to Do",
-        subtitleBn = "সময় থাকলে করণীয় (আলসেমিতে বাদ নয়)",
-        subtitleEn = "When time allows (never skip out of laziness)"
+        subtitleBn = "১–৩টি সহায়ক অভ্যাস (১০%)",
+        subtitleEn = "1–3 good-to-do habits (10%)"
     )
 }
 
@@ -80,7 +117,9 @@ enum class MemberRole(val titleBn: String, val titleEn: String) {
 }
 
 enum class MemberStatus {
+    PENDING_APPROVAL,
     ACTIVE,
+    REJECTED,
     EXITED_VALID_REASON,
     DROPPED_OUT_FORFEITED
 }
@@ -133,6 +172,20 @@ enum class UnlockableFeature(
         descriptionBn = "এক্সেল/শেয়ারেবল মাসিক সামারি রিপোর্ট তৈরি",
         descriptionEn = "Generate shareable monthly summary reports",
         defaultEnabled = false
+    ),
+    SELF_EDIT_DELETE_GOALS_HABITS(
+        titleBn = "নিজে গোল ও অভ্যাস এডিট/ডিলিট",
+        titleEn = "Self Edit & Delete Goals/Habits",
+        descriptionBn = "চালু থাকলে সদস্য নিজেই গোল/অভ্যাস এডিট ও ডিলিট করতে পারবে; বন্ধ থাকলে ম্যানেজারের অনুমোদন লাগবে",
+        descriptionEn = "When ON, members can edit & delete own goals/habits; when OFF, Manager approval is required",
+        defaultEnabled = true
+    ),
+    PEER_PROGRESS_VISIBILITY(
+        titleBn = "সদস্যদের বিস্তারিত অগ্রগতি দেখা (গোল ও অভ্যাস)",
+        titleEn = "Peer Progress Details (Goals & Habits)",
+        descriptionBn = "আনলক করলে গ্রুপের সকল সদস্য একে অপরের গোল, শুরুর তারিখ ও অভ্যাস (Read-Only) দেখতে পারবে। লক থাকলে শুধু ম্যানেজার দেখতে পারবে।",
+        descriptionEn = "When unlocked, all group members can inspect each other's goals, start dates, and habits (read-only). When locked, only managers can inspect.",
+        defaultEnabled = false
     )
 }
 
@@ -177,10 +230,29 @@ enum class GoalUnitPreset(
     val unitEn: String
 ) {
     ITEM("টি", "Items"),
-    SUBSCRIBER_FOLLOWER("ফলোয়ার/সাবস্ক্রাইবার", "Followers"),
-    CHAPTER("চ্যাপ্টার", "Chapters"),
+    WAQT("ওয়াক্ত", "Waqt"),
+    PAGE("পৃষ্ঠা", "Pages"),
+    MINUTE("মিনিট", "Minutes"),
     HOUR("ঘণ্টা", "Hours"),
     SESSION("ক্লাস/সেশন", "Sessions"),
+    CHAPTER("চ্যাপ্টার", "Chapters"),
     PROBLEM("প্রবলেম", "Problems"),
-    PAGE("পৃষ্ঠা", "Pages")
+    SUBSCRIBER_FOLLOWER("ফলোয়ার/সাবস্ক্রাইবার", "Followers")
+}
+
+enum class DeletionTargetType(
+    val titleBn: String,
+    val titleEn: String
+) {
+    GOAL("গোল", "Goal"),
+    HABIT("অভ্যাস", "Habit")
+}
+
+enum class DeletionRequestStatus(
+    val titleBn: String,
+    val titleEn: String
+) {
+    PENDING("অনুমতির অপেক্ষায়", "Pending Approval"),
+    APPROVED("অনুমোদিত", "Approved"),
+    REJECTED("প্রত্যাখ্যাত", "Rejected")
 }

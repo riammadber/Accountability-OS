@@ -38,13 +38,13 @@ internal object InitialSeedData {
                 groupId = SeedIds.GROUP_BARAKAH,
                 parentGoalId = null,
                 horizon = GoalHorizon.SIX_MONTH,
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 periodLabel = "Cycle 1 (6M)",
                 title = "৬ মাসে পূর্ণাঙ্গ একটি Android পোর্টফোলিও প্রজেক্ট সম্পন্ন করা",
                 measurableMetric = "১টি সম্পূর্ণ প্রোডাকশন অ্যাপ ও কেস স্টাডি",
-                targetValue = 100,
-                currentValue = 68,
+                targetValue = 100.0,
+                currentValue = 68.0,
                 dueDateIso = "2026-06-30",
                 reflection = GoalReflection(whyImportant = "ক্যারিয়ার ও স্কিলে Intermediate লেভেলে পৌঁছানো")
             ),
@@ -54,13 +54,13 @@ internal object InitialSeedData {
                 groupId = SeedIds.GROUP_BARAKAH,
                 parentGoalId = null,
                 horizon = GoalHorizon.SIX_MONTH,
-                lifePriority = LifePriority.HEALTH_WELLBEING,
+                lifePriority = LifePriority.HEALTH,
                 priorityRank = GoalPriorityRank.SECONDARY_IMPORTANT,
                 periodLabel = "Cycle 1 (6M)",
                 title = "৬ মাস শেষে ২০ মিনিটে ২ কিমি দৌড়ানোর সক্ষমতা অর্জন",
                 measurableMetric = "২০ মিনিটে ২ কিলোমিটার রান",
-                targetValue = 100,
-                currentValue = 60,
+                targetValue = 100.0,
+                currentValue = 60.0,
                 dueDateIso = "2026-06-30"
             ),
             SmartGoal(
@@ -70,13 +70,13 @@ internal object InitialSeedData {
                 parentGoalId = SeedIds.GOAL_6M_APP,
                 parentGoalTitle = "৬ মাসে পূর্ণাঙ্গ Android পোর্টফোলিও প্রজেক্ট",
                 horizon = GoalHorizon.QUARTERLY,
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 periodLabel = "Quarter 1",
                 title = "প্রজেক্টের কোর আর্কিটেকচার, ডাটাবেজ ও মূল UI সম্পন্ন করা",
                 measurableMetric = "৩টি মডিউল সম্পন্ন",
-                targetValue = 100,
-                currentValue = 75
+                targetValue = 100.0,
+                currentValue = 75.0
             ),
             SmartGoal(
                 id = SeedIds.GOAL_M_PRIMARY,
@@ -85,28 +85,30 @@ internal object InitialSeedData {
                 parentGoalId = SeedIds.GOAL_Q1_APP,
                 parentGoalTitle = "Q1 Goal: কোর আর্কিটেকচার ও মূল UI সম্পন্ন করা",
                 horizon = GoalHorizon.MONTHLY,
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 periodLabel = "চলতি মাস",
                 title = "Android প্রজেক্টের কোর ফান্ডামেন্টালস ও Clean Architecture সম্পন্ন করা",
                 measurableMetric = "৪টি সাপ্তাহিক চেকপয়েন্ট",
-                targetValue = 100,
-                currentValue = 75
+                targetValue = 100.0,
+                currentValue = 75.0
             ),
             SmartGoal(
                 id = SeedIds.GOAL_M_SECONDARY,
                 userId = SeedIds.USER_TARIQ,
                 groupId = SeedIds.GROUP_BARAKAH,
-                parentGoalId = SeedIds.GOAL_6M_APP,
-                parentGoalTitle = "নির্দিষ্ট সিলেবাস ও মডেল টেস্ট",
+                parentGoalId = null,
+                parentGoalTitle = null,
                 horizon = GoalHorizon.MONTHLY,
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.ACADEMIC_JOB,
                 priorityRank = GoalPriorityRank.SECONDARY_IMPORTANT,
                 periodLabel = "চলতি মাস",
                 title = "৪টি সিলেবাস অধ্যায় শেষ করা এবং ২টি Model Test-এ ৮০%+ নম্বর পাওয়া",
-                measurableMetric = "৪ অধ্যায় + ২ মডেল টেস্ট",
-                targetValue = 100,
-                currentValue = 60
+                measurableMetric = "৬টি মাইলস্টোন",
+                targetValue = 6.0,
+                currentValue = 0.0,
+                unit = "টি",
+                startDateIso = todayIso
             ),
             SmartGoal(
                 id = SeedIds.GOAL_W1,
@@ -115,13 +117,13 @@ internal object InitialSeedData {
                 parentGoalId = SeedIds.GOAL_M_PRIMARY,
                 parentGoalTitle = "মাসিক Primary Goal",
                 horizon = GoalHorizon.WEEKLY,
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 periodLabel = "Week 1",
                 title = "সপ্তাহ ১: আর্কিটেকচার স্পেক ও ডাটাবেজ ডিজাইন সম্পন্ন",
                 measurableMetric = "১০০% স্পেক ও স্কিমা",
-                targetValue = 100,
-                currentValue = 100
+                targetValue = 100.0,
+                currentValue = 100.0
             ),
             SmartGoal(
                 id = SeedIds.GOAL_W2,
@@ -130,13 +132,13 @@ internal object InitialSeedData {
                 parentGoalId = SeedIds.GOAL_M_PRIMARY,
                 parentGoalTitle = "মাসিক Primary Goal",
                 horizon = GoalHorizon.WEEKLY,
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 periodLabel = "Week 2",
                 title = "সপ্তাহ ২: Supabase Auth ও Room লোকাল ক্যাশ সম্পন্ন",
                 measurableMetric = "অথেনটিকেশন ও ডাটা লেয়ার",
-                targetValue = 100,
-                currentValue = 100
+                targetValue = 100.0,
+                currentValue = 100.0
             ),
             SmartGoal(
                 id = SeedIds.GOAL_W3,
@@ -145,13 +147,13 @@ internal object InitialSeedData {
                 parentGoalId = SeedIds.GOAL_M_PRIMARY,
                 parentGoalTitle = "মাসিক Primary Goal",
                 horizon = GoalHorizon.WEEKLY,
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 periodLabel = "Week 3",
                 title = "সপ্তাহ ৩: কোচিং থেকে ৩টি চ্যাপ্টার সম্পূর্ণ পড়া/পড়ানো শেষ করা",
                 measurableMetric = "৩টি চ্যাপ্টার (শনি, সোম, বুধ কোচিং)",
-                targetValue = 3,
-                currentValue = 2,
+                targetValue = 3.0,
+                currentValue = 2.0,
                 unit = "চ্যাপ্টার"
             ),
             SmartGoal(
@@ -161,13 +163,13 @@ internal object InitialSeedData {
                 parentGoalId = SeedIds.GOAL_M_PRIMARY,
                 parentGoalTitle = "মাসিক Primary Goal",
                 horizon = GoalHorizon.WEEKLY,
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 periodLabel = "Week 4",
                 title = "সপ্তাহ ৪: Chapter 4 + পূর্ণাঙ্গ রিভিশন ও টেস্ট কভারেজ",
                 measurableMetric = "৮০%+ কভারেজ ও রিভিশন",
-                targetValue = 100,
-                currentValue = 0
+                targetValue = 100.0,
+                currentValue = 0.0
             )
         )
         dao.upsertGoals(goals.map { it.copy(isDefaultSeed = true).toEntity() })
@@ -179,7 +181,7 @@ internal object InitialSeedData {
                 groupId = SeedIds.GROUP_BARAKAH,
                 weeklyGoalId = SeedIds.GOAL_W3,
                 weeklyGoalTitle = "Primary • Week 3 Target",
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 scheduledDateIso = todayIso,
                 title = "১০টি ক্যালকুলাস / অ্যালগরিদম Practice Problem সমাধান করা",
@@ -191,7 +193,7 @@ internal object InitialSeedData {
                 groupId = SeedIds.GROUP_BARAKAH,
                 weeklyGoalId = SeedIds.GOAL_W3,
                 weeklyGoalTitle = "Primary • Academic",
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 scheduledDateIso = todayIso,
                 title = "Chapter 2-এর সামারি নোটস সম্পূর্ণ করা",
@@ -203,7 +205,7 @@ internal object InitialSeedData {
                 groupId = SeedIds.GROUP_BARAKAH,
                 weeklyGoalId = SeedIds.GOAL_W3,
                 weeklyGoalTitle = "Primary • Week 3 Target",
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 scheduledDateIso = todayIso,
                 title = "Clean Architecture UseCase ইউনিট টেস্ট লেখা",
@@ -215,7 +217,7 @@ internal object InitialSeedData {
                 groupId = SeedIds.GROUP_BARAKAH,
                 weeklyGoalId = SeedIds.GOAL_W3,
                 weeklyGoalTitle = "Primary • Spirituality",
-                lifePriority = LifePriority.SPIRITUALITY,
+                lifePriority = LifePriority.SPIRITUAL,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 scheduledDateIso = todayIso,
                 title = "সকালের সূরা তিলাওয়াত ও দৈনিক পরিকল্পনা যাচাই",
@@ -227,7 +229,7 @@ internal object InitialSeedData {
                 groupId = SeedIds.GROUP_BARAKAH,
                 weeklyGoalId = SeedIds.GOAL_W3,
                 weeklyGoalTitle = "Secondary • Career",
-                lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+                lifePriority = LifePriority.CAREER_PROFESSIONAL,
                 priorityRank = GoalPriorityRank.SECONDARY_IMPORTANT,
                 scheduledDateIso = todayIso,
                 title = "পোর্টফোলিও প্রজেক্টের UI ওয়্যারফ্রেম ড্রাফট রিভিউ",
@@ -239,7 +241,7 @@ internal object InitialSeedData {
                 groupId = SeedIds.GROUP_BARAKAH,
                 weeklyGoalId = SeedIds.GOAL_W3,
                 weeklyGoalTitle = "Primary • Week 3 Target",
-                lifePriority = LifePriority.PERSONAL_DEVELOPMENT,
+                lifePriority = LifePriority.SELF_GROWTH,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 scheduledDateIso = todayIso,
                 title = "পঠিত বইয়ের মূল পয়েন্টগুলোর সংক্ষিপ্ত নোট তৈরি",
@@ -248,60 +250,114 @@ internal object InitialSeedData {
         )
         dao.upsertDailyTasks(tasks.map { it.copy(isDefaultSeed = true).toEntity() })
 
+        val todayDate = runCatching { LocalDate.parse(todayIso) }.getOrElse { LocalDate.now() }
+        fun recentScheduledDates(scheduled: Set<RoutineDay>, count: Int): Set<String> {
+            val out = LinkedHashSet<String>()
+            var d = todayDate
+            var guard = 0
+            while (out.size < count && guard < 180) {
+                if (RoutineDay.fromIsoDayOfWeek(d.dayOfWeek.value) in scheduled) {
+                    out.add(d.toString())
+                }
+                d = d.minusDays(1)
+                guard++
+            }
+            return out
+        }
+
+        val h1Days = setOf(
+            RoutineDay.SATURDAY,
+            RoutineDay.SUNDAY,
+            RoutineDay.MONDAY,
+            RoutineDay.WEDNESDAY
+        )
+        val h2Days = RoutineDay.entries.toSet()
+        val h3Days = setOf(
+            RoutineDay.SATURDAY,
+            RoutineDay.SUNDAY,
+            RoutineDay.MONDAY,
+            RoutineDay.TUESDAY,
+            RoutineDay.WEDNESDAY
+        )
+        val h4Days = setOf(
+            RoutineDay.SATURDAY,
+            RoutineDay.SUNDAY,
+            RoutineDay.MONDAY,
+            RoutineDay.TUESDAY,
+            RoutineDay.WEDNESDAY,
+            RoutineDay.THURSDAY
+        )
+        val h5Days = setOf(
+            RoutineDay.SATURDAY,
+            RoutineDay.MONDAY,
+            RoutineDay.TUESDAY,
+            RoutineDay.WEDNESDAY
+        )
+
         val habits = listOf(
             Habit(
                 id = "00000000-0000-4000-8000-000000000401",
                 userId = SeedIds.USER_TARIQ,
                 groupId = SeedIds.GROUP_BARAKAH,
-                lifePriority = LifePriority.HEALTH_WELLBEING,
+                lifePriority = LifePriority.HEALTH,
                 tier = HabitTier.FIRST_MUST_DO,
                 title = "সকালে হাঁটা / Exercise (সপ্তাহে ৪ দিন)",
                 targetDaysPerWeek = 4,
-                completedDaysThisWeek = listOf(true, true, true, true, true, false, false),
+                completedDaysThisWeek = listOf(true, true, true, false, true, false, false),
+                scheduledDays = h1Days,
+                completedDates = recentScheduledDates(h1Days, 14),
                 currentStreakDays = 14
             ),
             Habit(
                 id = "00000000-0000-4000-8000-000000000402",
                 userId = SeedIds.USER_TARIQ,
                 groupId = SeedIds.GROUP_BARAKAH,
-                lifePriority = LifePriority.SPIRITUALITY,
+                lifePriority = LifePriority.SPIRITUAL,
                 tier = HabitTier.FIRST_MUST_DO,
                 title = "দৈনিক কুরআন অধ্যয়ন ও আত্মসমালোচনা",
                 targetDaysPerWeek = 7,
                 completedDaysThisWeek = listOf(true, true, true, true, true, true, false),
+                scheduledDays = h2Days,
+                completedDates = recentScheduledDates(h2Days, 21),
                 currentStreakDays = 21
             ),
             Habit(
                 id = "00000000-0000-4000-8000-000000000403",
                 userId = SeedIds.USER_TARIQ,
                 groupId = SeedIds.GROUP_BARAKAH,
-                lifePriority = LifePriority.PERSONAL_DEVELOPMENT,
+                lifePriority = LifePriority.SELF_GROWTH,
                 tier = HabitTier.SECOND_IMPORTANT,
                 title = "প্রতিদিন ২০ মিনিট নন-ফিকশন বই পড়া",
                 targetDaysPerWeek = 5,
                 completedDaysThisWeek = listOf(true, true, true, true, false, false, false),
+                scheduledDays = h3Days,
+                completedDates = recentScheduledDates(h3Days, 8),
                 currentStreakDays = 8
             ),
             Habit(
                 id = "00000000-0000-4000-8000-000000000404",
                 userId = SeedIds.USER_TARIQ,
                 groupId = SeedIds.GROUP_BARAKAH,
-                lifePriority = LifePriority.HEALTH_WELLBEING,
+                lifePriority = LifePriority.HEALTH,
                 tier = HabitTier.SECOND_IMPORTANT,
                 title = "রাত ১১:৩০-এর আগে ঘুমানো",
                 targetDaysPerWeek = 6,
                 completedDaysThisWeek = listOf(true, true, true, false, false, false, false),
+                scheduledDays = h4Days,
+                completedDates = recentScheduledDates(h4Days, 3),
                 currentStreakDays = 3
             ),
             Habit(
                 id = "00000000-0000-4000-8000-000000000405",
                 userId = SeedIds.USER_TARIQ,
                 groupId = SeedIds.GROUP_BARAKAH,
-                lifePriority = LifePriority.PERSONAL_DEVELOPMENT,
+                lifePriority = LifePriority.SELF_GROWTH,
                 tier = HabitTier.THIRD_GOOD_TO_DO,
                 title = "রাতে ৫ মিনিট জার্নালিং ও আগামীকালের প্রস্তুতি",
                 targetDaysPerWeek = 4,
                 completedDaysThisWeek = listOf(true, false, true, true, false, false, false),
+                scheduledDays = h5Days,
+                completedDates = recentScheduledDates(h5Days, 2),
                 currentStreakDays = 2
             )
         )
@@ -504,7 +560,7 @@ internal object InitialSeedData {
                 isCurrentActiveMonth = true
             )
         )
-        dao.upsertFundEntries(fundEntries.map { it.toEntity() })
+        dao.upsertFundEntries(fundEntries.map { it.copy(isDefaultSeed = true).toEntity() })
 
         dao.upsertSadaqahDisbursements(
             listOf(
@@ -515,7 +571,8 @@ internal object InitialSeedData {
                     totalSadaqahBdt = 12_000L,
                     welfareProjectTitle = "আস-সুন্নাহ ফাউন্ডেশন মসজিদ কমপ্লেক্স (১ বর্গফুট)",
                     isReceiptVerified = true,
-                    creditedAchieverNames = listOf("রাফি", "তারিক", "নাবিল", "ফারহান", "মাহমুদ")
+                    creditedAchieverNames = listOf("রাফি", "তারিক", "নাবিল", "ফারহান", "মাহমুদ"),
+                    isDefaultSeed = true
                 ).toEntity()
             )
         )
@@ -618,7 +675,7 @@ internal object InitialSeedData {
                 scheduleSlotTitle = "Week 1 সম্পূর্ণ",
                 weeklyGoalId = SeedIds.GOAL_W1,
                 logDateIso = todayIso,
-                completedUnits = 100,
+                completedUnits = 100.0,
                 unitLabel = "%",
                 note = "আর্কিটেকচার ও স্কিমা সম্পন্ন",
                 isDefaultSeed = true
@@ -631,7 +688,7 @@ internal object InitialSeedData {
                 scheduleSlotTitle = "Week 2 সম্পূর্ণ",
                 weeklyGoalId = SeedIds.GOAL_W2,
                 logDateIso = todayIso,
-                completedUnits = 100,
+                completedUnits = 100.0,
                 unitLabel = "%",
                 note = "ডাটা লেয়ার সম্পন্ন",
                 isDefaultSeed = true
@@ -644,7 +701,7 @@ internal object InitialSeedData {
                 scheduleSlotTitle = "Coaching (8:00 - 9:00 AM)",
                 weeklyGoalId = SeedIds.GOAL_W3,
                 logDateIso = todayIso,
-                completedUnits = 1,
+                completedUnits = 1.0,
                 unitLabel = "চ্যাপ্টার",
                 note = "শনিবার: ১ম চ্যাপ্টার কমপ্লিট",
                 isDefaultSeed = true
@@ -657,7 +714,7 @@ internal object InitialSeedData {
                 scheduleSlotTitle = "Coaching (8:00 - 9:00 AM)",
                 weeklyGoalId = SeedIds.GOAL_W3,
                 logDateIso = todayIso,
-                completedUnits = 1,
+                completedUnits = 1.0,
                 unitLabel = "চ্যাপ্টার",
                 note = "সোমবার: ২য় চ্যাপ্টার কমপ্লিট",
                 isDefaultSeed = true

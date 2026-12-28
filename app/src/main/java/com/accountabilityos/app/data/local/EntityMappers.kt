@@ -12,15 +12,16 @@ internal fun GoalEntity.toDomain() = SmartGoal(
     groupId = groupId,
     parentGoalId = parentGoalId,
     parentGoalTitle = parentGoalTitle,
-    horizon = GoalHorizon.valueOf(horizon),
-    lifePriority = LifePriority.valueOf(lifePriority),
-    priorityRank = GoalPriorityRank.valueOf(priorityRank),
+    horizon = runCatching { GoalHorizon.valueOf(horizon) }.getOrDefault(GoalHorizon.WEEKLY),
+    lifePriority = LifePriority.fromStored(lifePriority),
+    priorityRank = runCatching { GoalPriorityRank.valueOf(priorityRank) }.getOrDefault(GoalPriorityRank.PRIMARY_MUST_DO),
     periodLabel = periodLabel,
     title = title,
     measurableMetric = measurableMetric,
     targetValue = targetValue,
     currentValue = currentValue,
     unit = unit,
+    startDateIso = startDateIso,
     dueDateIso = dueDateIso,
     reflection = GoalReflection(whyImportant = whyImportant),
     isDefaultSeed = isDefaultSeed
@@ -41,6 +42,7 @@ internal fun SmartGoal.toEntity() = GoalEntity(
     targetValue = targetValue,
     currentValue = currentValue,
     unit = unit,
+    startDateIso = startDateIso,
     dueDateIso = dueDateIso,
     whyImportant = reflection.whyImportant,
     isDefaultSeed = isDefaultSeed
@@ -52,8 +54,8 @@ internal fun DailyTaskEntity.toDomain() = DailyTask(
     groupId = groupId,
     weeklyGoalId = weeklyGoalId,
     weeklyGoalTitle = weeklyGoalTitle,
-    lifePriority = LifePriority.valueOf(lifePriority),
-    priorityRank = GoalPriorityRank.valueOf(priorityRank),
+    lifePriority = LifePriority.fromStored(lifePriority),
+    priorityRank = runCatching { GoalPriorityRank.valueOf(priorityRank) }.getOrDefault(GoalPriorityRank.PRIMARY_MUST_DO),
     scheduledDateIso = scheduledDateIso,
     title = title,
     isCompleted = isCompleted,
@@ -76,23 +78,70 @@ internal fun DailyTask.toEntity() = DailyTaskEntity(
     isDefaultSeed = isDefaultSeed
 )
 
+private fun parseRoutineDaysCsv(
+    csv: String,
+    fallback: Set<RoutineDay>
+): Set<RoutineDay> = csv.split(",")
+    .mapNotNull { raw ->
+        RoutineDay.entries.firstOrNull { it.name == raw.trim() }
+    }
+    .toSet()
+    .ifEmpty { fallback }
+
+private fun Set<RoutineDay>.toRoutineDaysCsv(): String =
+    sortedBy { it.orderIndex }.joinToString(",") { it.name }
+
 internal fun HabitEntity.toDomain(): Habit {
-    val parsed = completedDaysCsv.split(",")
+    val legacyWeekFlags = completedDaysCsv.split(",")
         .map { it.trim().equals("true", ignoreCase = true) }
         .let { list ->
             if (list.size == 7) list else List(7) { idx -> list.getOrElse(idx) { false } }
         }
+    val fallbackDays = RoutineDay.entries.take(targetDaysPerWeek.coerceIn(1, 7)).toSet()
+    val parsedScheduled = parseRoutineDaysCsv(scheduledDaysCsv, fallbackDays)
+    val parsedDates = completedDatesCsv.split(",")
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .toSet()
+    val parsedMode = runCatching { HabitMeasurementMode.valueOf(measurementMode) }
+        .getOrDefault(HabitMeasurementMode.CHECKBOX)
+    val parsedUnitsMap: Map<String, Double> = runCatching {
+        mapperJson.decodeFromString<Map<String, Double>>(dailyLoggedUnitsJson)
+    }.getOrDefault(emptyMap())
+    val safeTarget = if (dailyTargetValue > 0.0) dailyTargetValue else 1.0
+    val effectiveWeekFlags = if (parsedMode == HabitMeasurementMode.MEASURABLE && parsedUnitsMap.isNotEmpty()) {
+        val today = java.time.LocalDate.now()
+        val daysSinceSat = (today.dayOfWeek.value + 1) % 7
+        val weekSat = today.minusDays(daysSinceSat.toLong())
+        (0..6).map { offset ->
+            val iso = weekSat.plusDays(offset.toLong()).toString()
+            (parsedUnitsMap[iso] ?: 0.0) + 1e-9 >= safeTarget || iso in parsedDates
+        }
+    } else if (parsedDates.isNotEmpty()) {
+        val today = java.time.LocalDate.now()
+        val daysSinceSat = (today.dayOfWeek.value + 1) % 7
+        val weekSat = today.minusDays(daysSinceSat.toLong())
+        (0..6).map { offset -> weekSat.plusDays(offset.toLong()).toString() in parsedDates }
+    } else {
+        legacyWeekFlags
+    }
     return Habit(
         id = id,
         userId = userId,
         groupId = groupId,
-        lifePriority = LifePriority.valueOf(lifePriority),
-        tier = HabitTier.valueOf(tier),
+        lifePriority = LifePriority.fromStored(lifePriority),
+        tier = runCatching { HabitTier.valueOf(tier) }.getOrDefault(HabitTier.FIRST_MUST_DO),
         title = title,
-        targetDaysPerWeek = targetDaysPerWeek,
-        completedDaysThisWeek = parsed,
+        targetDaysPerWeek = parsedScheduled.size,
+        completedDaysThisWeek = effectiveWeekFlags,
+        scheduledDays = parsedScheduled,
+        completedDates = parsedDates,
         currentStreakDays = currentStreakDays,
-        isDefaultSeed = isDefaultSeed
+        isDefaultSeed = isDefaultSeed,
+        measurementMode = parsedMode,
+        dailyTargetValue = safeTarget,
+        unit = unit,
+        dailyLoggedUnits = parsedUnitsMap
     )
 }
 
@@ -103,10 +152,16 @@ internal fun Habit.toEntity() = HabitEntity(
     lifePriority = lifePriority.name,
     tier = tier.name,
     title = title,
-    targetDaysPerWeek = targetDaysPerWeek,
+    targetDaysPerWeek = effectiveTargetDaysPerWeek,
     completedDaysCsv = completedDaysThisWeek.joinToString(","),
+    scheduledDaysCsv = scheduledDays.toRoutineDaysCsv(),
+    completedDatesCsv = completedDates.sorted().joinToString(","),
     currentStreakDays = currentStreakDays,
-    isDefaultSeed = isDefaultSeed
+    isDefaultSeed = isDefaultSeed,
+    measurementMode = measurementMode.name,
+    dailyTargetValue = if (dailyTargetValue > 0.0) dailyTargetValue else 1.0,
+    unit = unit,
+    dailyLoggedUnitsJson = mapperJson.encodeToString(dailyLoggedUnits)
 )
 
 internal fun GroupMemberEntity.toDomain(): GroupMember {
@@ -124,12 +179,18 @@ internal fun GroupMemberEntity.toDomain(): GroupMember {
         userId = userId,
         fullName = fullName,
         avatarInitials = avatarInitials,
-        role = MemberRole.valueOf(role),
-        status = MemberStatus.valueOf(status),
+        role = runCatching { MemberRole.valueOf(role) }.getOrDefault(MemberRole.MEMBER),
+        status = runCatching { MemberStatus.valueOf(status) }.getOrDefault(MemberStatus.ACTIVE),
         currentMonthCompletionPercent = currentMonthCompletionPercent,
+        weeklyCompletionPercent = weeklyCompletionPercent,
+        goalCompletionPercent = goalCompletionPercent,
+        habitCompletionPercent = habitCompletionPercent,
         todayTasksCompleted = todayTasksCompleted,
         todayTasksTotal = todayTasksTotal,
-        featureOverrides = typedMap
+        featureOverrides = typedMap,
+        trialStartDateIso = trialStartDateIso,
+        trialEndDateIso = trialEndDateIso,
+        programStartDateIso = programStartDateIso
     )
 }
 
@@ -145,9 +206,15 @@ internal fun GroupMember.toEntity(): GroupMemberEntity {
         role = role.name,
         status = status.name,
         currentMonthCompletionPercent = currentMonthCompletionPercent,
+        weeklyCompletionPercent = weeklyCompletionPercent,
+        goalCompletionPercent = goalCompletionPercent,
+        habitCompletionPercent = habitCompletionPercent,
         todayTasksCompleted = todayTasksCompleted,
         todayTasksTotal = todayTasksTotal,
-        featureOverridesJson = mapperJson.encodeToString(stringMap)
+        featureOverridesJson = mapperJson.encodeToString(stringMap),
+        trialStartDateIso = trialStartDateIso,
+        trialEndDateIso = trialEndDateIso,
+        programStartDateIso = programStartDateIso
     )
 }
 
@@ -200,8 +267,9 @@ internal fun FundEntryEntity.toDomain() = MonthlyFundEntry(
     completionPercentage = completionPercentage,
     pledgeRatePercent = pledgeRatePercent,
     amountBdt = amountBdt,
-    destination = FundDestination.valueOf(destination),
-    isCurrentActiveMonth = isCurrentActiveMonth
+    destination = runCatching { FundDestination.valueOf(destination) }.getOrDefault(FundDestination.PERSONAL_FUND),
+    isCurrentActiveMonth = isCurrentActiveMonth,
+    isDefaultSeed = isDefaultSeed
 )
 
 internal fun MonthlyFundEntry.toEntity() = FundEntryEntity(
@@ -216,7 +284,8 @@ internal fun MonthlyFundEntry.toEntity() = FundEntryEntity(
     pledgeRatePercent = pledgeRatePercent,
     amountBdt = amountBdt,
     destination = destination.name,
-    isCurrentActiveMonth = isCurrentActiveMonth
+    isCurrentActiveMonth = isCurrentActiveMonth,
+    isDefaultSeed = isDefaultSeed
 )
 
 internal fun SadaqahDisbursementEntity.toDomain() = SadaqahDisbursement(
@@ -226,7 +295,10 @@ internal fun SadaqahDisbursementEntity.toDomain() = SadaqahDisbursement(
     totalSadaqahBdt = totalSadaqahBdt,
     welfareProjectTitle = welfareProjectTitle,
     isReceiptVerified = isReceiptVerified,
-    creditedAchieverNames = creditedAchieversCsv.split(",").filter { it.isNotBlank() }
+    creditedAchieverNames = creditedAchieversCsv.split(",").filter { it.isNotBlank() },
+    isDefaultSeed = isDefaultSeed,
+    monthKey = monthKey,
+    creditedAchieverMemberIds = creditedAchieverMemberIdsCsv.split(",").filter { it.isNotBlank() }
 )
 
 internal fun SadaqahDisbursement.toEntity() = SadaqahDisbursementEntity(
@@ -236,16 +308,42 @@ internal fun SadaqahDisbursement.toEntity() = SadaqahDisbursementEntity(
     totalSadaqahBdt = totalSadaqahBdt,
     welfareProjectTitle = welfareProjectTitle,
     isReceiptVerified = isReceiptVerified,
-    creditedAchieversCsv = creditedAchieverNames.joinToString(",")
+    creditedAchieversCsv = creditedAchieverNames.joinToString(","),
+    isDefaultSeed = isDefaultSeed,
+    monthKey = monthKey,
+    creditedAchieverMemberIdsCsv = creditedAchieverMemberIds.joinToString(",")
+)
+
+internal fun DeletionRequestEntity.toDomain() = DeletionRequest(
+    id = id,
+    groupId = groupId,
+    requesterUserId = requesterUserId,
+    requesterName = requesterName,
+    targetType = runCatching { DeletionTargetType.valueOf(targetType) }.getOrDefault(DeletionTargetType.GOAL),
+    targetId = targetId,
+    targetTitle = targetTitle,
+    targetMeta = targetMeta,
+    reason = reason,
+    status = runCatching { DeletionRequestStatus.valueOf(status) }.getOrDefault(DeletionRequestStatus.PENDING),
+    createdDateIso = createdDateIso
+)
+
+internal fun DeletionRequest.toEntity() = DeletionRequestEntity(
+    id = id,
+    groupId = groupId,
+    requesterUserId = requesterUserId,
+    requesterName = requesterName,
+    targetType = targetType.name,
+    targetId = targetId,
+    targetTitle = targetTitle,
+    targetMeta = targetMeta,
+    reason = reason,
+    status = status.name,
+    createdDateIso = createdDateIso
 )
 
 internal fun WeeklyScheduleSlotEntity.toDomain(): WeeklyScheduleSlot {
-    val parsedDays = daysOfWeekCsv.split(",")
-        .mapNotNull { raw ->
-            RoutineDay.entries.firstOrNull { it.name == raw.trim() }
-        }
-        .toSet()
-        .ifEmpty { setOf(RoutineDay.SATURDAY) }
+    val parsedDays = parseRoutineDaysCsv(daysOfWeekCsv, setOf(RoutineDay.SATURDAY))
 
     return WeeklyScheduleSlot(
         id = id,
@@ -258,7 +356,7 @@ internal fun WeeklyScheduleSlotEntity.toDomain(): WeeklyScheduleSlot {
             .getOrDefault(ScheduleSlotType.FIXED_TIME),
         timeLabel = timeLabel,
         daysOfWeek = parsedDays,
-        priorityRank = GoalPriorityRank.valueOf(priorityRank),
+        priorityRank = runCatching { GoalPriorityRank.valueOf(priorityRank) }.getOrDefault(GoalPriorityRank.PRIMARY_MUST_DO),
         isDefaultSeed = isDefaultSeed
     )
 }
@@ -272,7 +370,7 @@ internal fun WeeklyScheduleSlot.toEntity() = WeeklyScheduleSlotEntity(
     title = title,
     slotType = slotType.name,
     timeLabel = timeLabel,
-    daysOfWeekCsv = daysOfWeek.sortedBy { it.orderIndex }.joinToString(",") { it.name },
+    daysOfWeekCsv = daysOfWeek.toRoutineDaysCsv(),
     priorityRank = priorityRank.name,
     isDefaultSeed = isDefaultSeed
 )
@@ -305,4 +403,50 @@ internal fun DailyProgressLog.toEntity() = DailyProgressLogEntity(
     unitLabel = unitLabel,
     note = note,
     isDefaultSeed = isDefaultSeed
+)
+
+internal fun DailyTimeLogEntity.toDomain() = DailyTimeLog(
+    dateIso = dateIso,
+    plannedMinutes = plannedMinutes,
+    actualMinutes = actualMinutes,
+    note = note,
+    isDefaultSeed = isDefaultSeed,
+    userId = userId
+)
+
+internal fun DailyTimeLog.toEntity() = DailyTimeLogEntity(
+    userId = userId,
+    dateIso = dateIso,
+    plannedMinutes = plannedMinutes,
+    actualMinutes = actualMinutes,
+    note = note,
+    isDefaultSeed = isDefaultSeed
+)
+
+internal fun GroupInvitationEntity.toDomain() = GroupInvitation(
+    id = id,
+    groupId = groupId,
+    groupName = groupName,
+    subTeamId = subTeamId,
+    invitedUserId = invitedUserId,
+    invitedEmail = invitedEmail,
+    invitedUserName = invitedUserName,
+    invitedByUserId = invitedByUserId,
+    invitedByName = invitedByName,
+    status = status,
+    isIncoming = isIncoming
+)
+
+internal fun GroupInvitation.toEntity() = GroupInvitationEntity(
+    id = id,
+    groupId = groupId,
+    groupName = groupName,
+    subTeamId = subTeamId,
+    invitedUserId = invitedUserId,
+    invitedEmail = invitedEmail,
+    invitedUserName = invitedUserName,
+    invitedByUserId = invitedByUserId,
+    invitedByName = invitedByName,
+    status = status,
+    isIncoming = isIncoming
 )

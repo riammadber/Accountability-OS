@@ -25,6 +25,21 @@ val supabaseAnonKey: String = localProps.getProperty("SUPABASE_ANON_KEY", "")
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 
+val keystoreProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val releaseStoreFilePath: String = keystoreProps.getProperty("STORE_FILE", "").trim()
+val releaseStoreFile = if (releaseStoreFilePath.isNotEmpty()) rootProject.file(releaseStoreFilePath) else null
+val hasReleaseSigning: Boolean =
+    releaseStoreFile != null &&
+        releaseStoreFile.exists() &&
+        keystoreProps.getProperty("STORE_PASSWORD", "").isNotBlank() &&
+        keystoreProps.getProperty("KEY_ALIAS", "").isNotBlank() &&
+        keystoreProps.getProperty("KEY_PASSWORD", "").isNotBlank()
+
 android {
     namespace = "com.accountabilityos.app"
     compileSdk = 37
@@ -42,9 +57,24 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
     }
 
+    signingConfigs {
+        if (hasReleaseSigning && releaseStoreFile != null) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = keystoreProps.getProperty("STORE_PASSWORD")
+                keyAlias = keystoreProps.getProperty("KEY_ALIAS")
+                keyPassword = keystoreProps.getProperty("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -88,7 +118,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.androidx.navigation.compose)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.androidx.room.runtime)
@@ -110,8 +139,6 @@ dependencies {
     implementation(platform(libs.supabase.bom))
     implementation(libs.supabase.auth)
     implementation(libs.supabase.postgrest)
-    implementation(libs.supabase.realtime)
-    implementation(libs.supabase.storage)
     implementation(libs.ktor.client.okhttp)
 
     testImplementation(libs.junit)

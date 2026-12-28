@@ -33,7 +33,7 @@ create table if not exists public.daily_progress_logs (
     weekly_goal_id uuid not null references public.goals(id) on delete cascade,
     log_date date not null default current_date,
     makeup_for_date date,
-    completed_units int not null check (completed_units > 0),
+    completed_units numeric(10, 2) not null check (completed_units > 0),
     note text not null default '',
     created_at timestamptz not null default now()
 );

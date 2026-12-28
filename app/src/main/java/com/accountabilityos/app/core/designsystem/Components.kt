@@ -29,6 +29,7 @@ enum class PillTone {
     EMERALD,
     GOLD,
     TERRACOTTA,
+    CRIMSON,
     SLATE,
     OUTLINE
 }
@@ -44,7 +45,7 @@ fun AccountabilityCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
         shadowElevation = 0.dp
@@ -54,13 +55,38 @@ fun AccountabilityCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(3.dp)
                         .background(topAccentColor)
                 )
             }
             Column(
                 modifier = Modifier.padding(contentPadding),
                 content = content
+            )
+        }
+    }
+}
+
+@Composable
+fun CircularIconBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    containerColor: Color = ForestEmeraldSoft,
+    iconTint: Color = ForestEmerald,
+    size: Dp = 42.dp,
+    iconSize: Dp = 20.dp
+) {
+    Surface(
+        modifier = modifier.size(size),
+        shape = CircleShape,
+        color = containerColor
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(iconSize)
             )
         }
     }
@@ -76,6 +102,7 @@ fun StatusPillBadge(
         PillTone.EMERALD -> Triple(ForestEmeraldSoft, ForestEmeraldDark, Color.Transparent)
         PillTone.GOLD -> Triple(AntiqueGoldSoft, AntiqueGoldDark, Color.Transparent)
         PillTone.TERRACOTTA -> Triple(TerracottaSoft, TerracottaAlert, Color.Transparent)
+        PillTone.CRIMSON -> Triple(CrimsonSoft, CrimsonDestructive, Color.Transparent)
         PillTone.SLATE -> Triple(MutedSlateSoft, WarmSlate, Color.Transparent)
         PillTone.OUTLINE -> Triple(PureCardWhite, WarmSlate, CardHairlineBorder)
     }
@@ -144,7 +171,7 @@ fun SegmentedTabRow(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = CircleShape,
-        color = WarmSurfaceContainer,
+        color = MintSurfaceTonal,
         border = BorderStroke(1.dp, CardHairlineBorder)
     ) {
         Row(
@@ -161,14 +188,14 @@ fun SegmentedTabRow(
                         .clip(CircleShape)
                         .background(if (selected) ForestEmerald else Color.Transparent)
                         .clickable { onSelect(index) }
-                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                        .padding(vertical = 9.dp, horizontal = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) Color.White else CharcoalInk,
+                        color = if (selected) Color.White else WarmSlate,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -179,15 +206,62 @@ fun SegmentedTabRow(
 }
 
 @Composable
-fun CircularThresholdGauge(
-    percentage: Int,
-    thresholdPercent: Int = 80,
-    size: Dp = 96.dp,
-    strokeWidth: Dp = 9.dp
+fun ValidationWarningPopup(
+    message: String?,
+    onDismiss: () -> Unit
 ) {
-    val clamped = percentage.coerceIn(0, 100)
-    val isSafe = clamped >= thresholdPercent
-    val progressColor = if (isSafe) ForestEmerald else TerracottaAlert
+    if (message == null) return
+    val isBangla = com.accountabilityos.app.core.strings.LocalAppStrings.current.isBangla
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PureCardWhite,
+        title = {
+            Text(
+                text = if (isBangla) "⚠️ তথ্য অসম্পূর্ণ / সংশোধন করুন" else "⚠️ Check Missing Info",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = CrimsonDestructive
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = CharcoalInk
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = ForestEmerald)
+            ) {
+                Text(if (isBangla) "ঠিক আছে" else "OK", color = Color.White)
+            }
+        }
+    )
+}
+
+@Composable
+fun CircularThresholdGauge(
+    percentage: Double,
+    formattedPercent: String,
+    thresholdPercent: Int = 80,
+    size: Dp = 100.dp,
+    strokeWidth: Dp = 9.dp,
+    onDarkSurface: Boolean = false
+) {
+    val clamped = percentage.coerceIn(0.0, 100.0)
+    val isSafe = clamped >= thresholdPercent.toDouble()
+    val trackColor = if (onDarkSurface) HeroRingTrack else WarmSurfaceContainer
+    val progressColor = when {
+        onDarkSurface && isSafe -> HeroRingOnTarget
+        onDarkSurface -> HeroRingBelowTarget
+        isSafe -> ForestEmerald
+        else -> CrimsonDestructive
+    }
+    val tickColor = if (onDarkSurface) Color.White.copy(alpha = 0.65f) else AntiqueGold
+    val centerPctColor = if (onDarkSurface) Color.White else progressColor
+    val centerSubColor = if (onDarkSurface) Color.White.copy(alpha = 0.82f) else AntiqueGoldDark
 
     Box(
         modifier = Modifier.size(size),
@@ -200,7 +274,7 @@ fun CircularThresholdGauge(
 
             // Track ring
             drawArc(
-                color = WarmSurfaceContainer,
+                color = trackColor,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -213,21 +287,21 @@ fun CircularThresholdGauge(
             drawArc(
                 color = progressColor,
                 startAngle = -90f,
-                sweepAngle = 360f * (clamped / 100f),
+                sweepAngle = (360.0 * (clamped / 100.0)).toFloat(),
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = arcSize,
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // Golden 80% threshold marker tick
+            // Threshold marker tick
             val angleRad = Math.toRadians((-90.0 + 360.0 * (thresholdPercent / 100.0)))
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val radius = arcSize.width / 2f
             val innerR = radius - strokePx * 0.85f
             val outerR = radius + strokePx * 0.85f
             drawLine(
-                color = AntiqueGold,
+                color = tickColor,
                 start = Offset(
                     x = center.x + (innerR * cos(angleRad)).toFloat(),
                     y = center.y + (innerR * sin(angleRad)).toFloat()
@@ -244,15 +318,15 @@ fun CircularThresholdGauge(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val isBangla = com.accountabilityos.app.core.strings.LocalAppStrings.current.isBangla
             Text(
-                text = "$clamped%",
+                text = formattedPercent,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = progressColor
+                color = centerPctColor
             )
             Text(
-                text = if (isBangla) "${thresholdPercent}% লক্ষ্য" else "${thresholdPercent}% Target",
+                text = if (isBangla) "${thresholdPercent}% লক্ষ্য" else "${thresholdPercent}% Goal",
                 style = MaterialTheme.typography.labelSmall,
-                color = AntiqueGoldDark
+                color = centerSubColor
             )
         }
     }

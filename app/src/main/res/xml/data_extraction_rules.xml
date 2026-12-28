@@ -2,10 +2,16 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="datastore/" />
+        <exclude domain="sharedpref" path="." />
         <exclude domain="database" path="accountability_os.db" />
+        <exclude domain="database" path="accountability_os.db-wal" />
+        <exclude domain="database" path="accountability_os.db-shm" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/" />
+        <exclude domain="sharedpref" path="." />
         <exclude domain="database" path="accountability_os.db" />
+        <exclude domain="database" path="accountability_os.db-wal" />
+        <exclude domain="database" path="accountability_os.db-shm" />
     </device-transfer>
 </data-extraction-rules>

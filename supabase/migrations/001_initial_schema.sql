@@ -83,12 +83,13 @@ create table if not exists public.goals (
     parent_goal_id uuid references public.goals(id) on delete cascade,
     horizon text not null check (horizon in ('ONE_YEAR', 'SIX_MONTH', 'QUARTERLY', 'MONTHLY', 'WEEKLY')),
     life_priority text not null check (life_priority in (
-        'SPIRITUALITY',
-        'RELATIONSHIP',
-        'FINANCE',
-        'HEALTH_WELLBEING',
-        'ACADEMIC_SKILL_CAREER',
-        'PERSONAL_DEVELOPMENT'
+        'SPIRITUAL',
+        'CAREER_PROFESSIONAL',
+        'FINANCIAL',
+        'ACADEMIC_JOB',
+        'SELF_GROWTH',
+        'HEALTH',
+        'PERSONAL_GOALS'
     )),
     priority_rank text not null default 'PRIMARY_MUST_DO' check (priority_rank in (
         'PRIMARY_MUST_DO',
@@ -130,12 +131,13 @@ create table if not exists public.habits (
     user_id uuid not null references public.profiles(id) on delete cascade,
     group_id uuid references public.groups(id) on delete cascade,
     life_priority text not null check (life_priority in (
-        'SPIRITUALITY',
-        'RELATIONSHIP',
-        'FINANCE',
-        'HEALTH_WELLBEING',
-        'ACADEMIC_SKILL_CAREER',
-        'PERSONAL_DEVELOPMENT'
+        'SPIRITUAL',
+        'CAREER_PROFESSIONAL',
+        'FINANCIAL',
+        'ACADEMIC_JOB',
+        'SELF_GROWTH',
+        'HEALTH',
+        'PERSONAL_GOALS'
     )),
     tier text not null check (tier in (
         'FIRST_MUST_DO',

@@ -1,21 +1,25 @@
 package com.accountabilityos.app.feature.fund
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -23,7 +27,9 @@ import com.accountabilityos.app.core.designsystem.*
 import com.accountabilityos.app.core.strings.LocalAppStrings
 import com.accountabilityos.app.presentation.AccountabilityUiState
 import com.accountabilityos.domain.model.FundDestination
+import com.accountabilityos.domain.model.MonthlyFundEntry
 import com.accountabilityos.domain.model.UnlockableFeature
+import com.accountabilityos.domain.usecase.DecimalInputHelper
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -34,7 +40,9 @@ fun FundScreen(
     onResetDemoFundLedger: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     val vaultUnlocked = UnlockableFeature.FINANCIAL_VAULT_SADAQAH in state.unlockedFeatures
+    val exportReportUnlocked = UnlockableFeature.CUSTOM_GOAL_TEMPLATES in state.unlockedFeatures
 
     var showEditIncomeDialog by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
@@ -46,7 +54,7 @@ fun FundScreen(
 
     val myForfeitedSadaqahBdt = state.fundSummary.forfeitedToSadaqahBdt
     val latestSadaqah = state.sadaqahDisbursements.firstOrNull()
-    val hasDemoHistory = state.fundSummary.entries.size > 1 || latestSadaqah != null
+    val hasDemoHistory = state.hasDefaultFundData
 
     LazyColumn(
         modifier = Modifier
@@ -68,8 +76,12 @@ fun FundScreen(
                 )
                 Surface(
                     shape = androidx.compose.foundation.shape.CircleShape,
-                    color = ForestEmeraldSoft,
-                    modifier = Modifier.clickable { showEditIncomeDialog = true }
+                    color = if (vaultUnlocked) ForestEmeraldSoft else WarmSurfaceContainer,
+                    modifier = if (vaultUnlocked) {
+                        Modifier.clickable { showEditIncomeDialog = true }
+                    } else {
+                        Modifier
+                    }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -92,6 +104,36 @@ fun FundScreen(
                             modifier = Modifier.size(14.dp)
                         )
                     }
+                }
+            }
+        }
+
+        if (state.user.isInTrialPeriod(state.todayDate)) {
+            item {
+                AccountabilityCard(
+                    containerColor = AntiqueGoldSoft,
+                    borderColor = AntiqueGold
+                ) {
+                    Text(
+                        text = if (strings.isBangla) {
+                            "🧪 ট্রায়াল পিরিয়ড চলছে (${state.user.trialStartDateIso} – ${state.user.trialEndDateIso})"
+                        } else {
+                            "🧪 Trial Period Active (${state.user.trialStartDateIso} – ${state.user.trialEndDateIso})"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = AntiqueGoldDark
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (strings.isBangla) {
+                            "ট্রায়াল চলাকালীন কোনো বাধ্যতামূলক ফান্ড বা সাদাকা জরিমানা কাটা হবে না। আপনার ৬ মাসের গোল শুরু (${state.user.programStartDateIso ?: "গোল সেট করার সময় নির্ধারিত"}) থেকে মাস ১ (১০% ওপেনিং) শুরু হবে।"
+                        } else {
+                            "No mandatory pledge or Sadaqah forfeiture applies during Trial. Month 1 (10% opening) begins on your 6-Month goal start date (${state.user.programStartDateIso ?: "set when creating a goal"})."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CharcoalInk
+                    )
                 }
             }
         }
@@ -123,71 +165,85 @@ fun FundScreen(
                 }
             }
         } else {
-            // 2. Dual Balance Summary Row (My Personal Vault vs My Sadaqah + Group Sadaqah)
+            // 2. Dual Equal-Height Balance Summary Row (Emerald Personal Vault + Clean White Sadaqah Transfer)
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     AccountabilityCard(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         containerColor = ForestEmerald,
                         borderColor = ForestEmeraldDark
                     ) {
-                        Text(
-                            text = if (strings.isBangla) "আমার Personal Vault" else "My Personal Vault",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White.copy(alpha = 0.9f)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "৳ ${formatBdt(state.fundSummary.personalVaultBalanceBdt)}",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = strings.personalVaultSubtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                        Column(modifier = Modifier.fillMaxHeight()) {
+                            Text(
+                                text = if (strings.isBangla) "আমার Personal Vault" else "My Personal Vault",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White.copy(alpha = 0.9f)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "৳ ${formatBdt(state.fundSummary.personalVaultBalanceBdt)}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = strings.personalVaultSubtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
                     }
 
                     AccountabilityCard(
-                        modifier = Modifier.weight(1f),
-                        containerColor = AntiqueGoldSoft,
-                        borderColor = AntiqueGold
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        containerColor = PureCardWhite,
+                        borderColor = CardHairlineBorder
                     ) {
-                        Text(
-                            text = if (strings.isBangla) "আমার সাদাকা স্থানান্তর" else "My Sadaqah Transfer",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AntiqueGoldDark
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "৳ ${formatBdt(myForfeitedSadaqahBdt)}",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = CharcoalInk
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if (latestSadaqah != null) {
-                                if (strings.isBangla) {
-                                    "পুরো গ্রুপের মোট সাদাকা পুল: ৳ ${formatBdt(latestSadaqah.totalSadaqahBdt)}"
+                        Column(modifier = Modifier.fillMaxHeight()) {
+                            Text(
+                                text = if (strings.isBangla) "আমার সাদাকা স্থানান্তর" else "Sadaqah Transfer",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = WarmSlate
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "৳ ${formatBdt(myForfeitedSadaqahBdt)}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = CharcoalInk
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = if (latestSadaqah != null) {
+                                    if (strings.isBangla) {
+                                        "পুরো গ্রুপের সাদাকা পুল: ৳ ${formatBdt(latestSadaqah.totalSadaqahBdt)}"
+                                    } else {
+                                        "Group Sadaqah Pool: ৳ ${formatBdt(latestSadaqah.totalSadaqahBdt)}"
+                                    }
                                 } else {
-                                    "Whole Group Sadaqah Pool: ৳ ${formatBdt(latestSadaqah.totalSadaqahBdt)}"
-                                }
-                            } else {
-                                if (strings.isBangla) "<৮০% হলে ১০% এখানে যোগ হবে" else "10% routes here if <80%"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WarmSlate
-                        )
+                                    if (strings.isBangla) "<৮০% হলে ১০% এখানে যোগ হবে" else "10% routes here if <80%"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = WarmSlate
+                            )
+                        }
                     }
                 }
             }
 
-            // 3. Crystal-Clear Income Breakdown Formula Card
+            // 3. Clean 2-Column Income Breakdown Table Card
             item {
                 AccountabilityCard {
                     Row(
@@ -202,29 +258,35 @@ fun FundScreen(
                         )
                         Text(
                             text = if (strings.isBangla) {
-                                "আপনার ৳ ${formatBdt(income)} মাসিক আয়ের হিসাব সূত্র"
+                                "আপনার ৳ ${formatBdt(income)} মাসিক আয়ের হিসাব"
                             } else {
-                                "Breakdown for Your ৳ ${formatBdt(income)} Monthly Income"
+                                "Breakdown for ৳ ${formatBdt(income)} Monthly Income"
                             },
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = if (strings.isBangla) {
-                            "• ১ম মাস (১০% শুরু জমা): ৳ ${formatBdt(opening10Pct)} → Personal Fund\n" +
-                                "• ২য়–৬ষ্ঠ সফল মাস (≥৮০% হলে ৫%): ৳ ${formatBdt(monthly5Pct)} / মাস → Personal Fund\n" +
-                                "• কোনো মাসে <৮০% হলে (১০%): ৳ ${formatBdt(opening10Pct)} → সাদাকা ফান্ড\n" +
-                                "• ৬ মাস পূর্ণ সফল হলে মোট ফেরত (৩৫%): ৳ ${formatBdt(fullSixMonthReward35Pct)}"
-                        } else {
-                            "• Month 1 (10% opening): ৳ ${formatBdt(opening10Pct)} → Personal Fund\n" +
-                                "• Months 2–6 passed (≥80% → 5%): ৳ ${formatBdt(monthly5Pct)} / mo → Personal Fund\n" +
-                                "• Failed month (<80% → 10%): ৳ ${formatBdt(opening10Pct)} → Sadaqah Fund\n" +
-                                "• Full 6-month Self-Reward (35%): ৳ ${formatBdt(fullSixMonthReward35Pct)}"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CharcoalInk
-                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FundBreakdownRow(
+                            label = if (strings.isBangla) "১ম মাস (১০% শুরু জমা)" else "Month 1 (10% opening)",
+                            value = if (strings.isBangla) "৳ ${formatBdt(opening10Pct)} → পার্সোনাল" else "৳ ${formatBdt(opening10Pct)} → Personal"
+                        )
+                        FundBreakdownRow(
+                            label = if (strings.isBangla) "২য়–৬ষ্ঠ সফল মাস (≥৮০%)" else "Months 2–6 passed (≥80%)",
+                            value = if (strings.isBangla) "৳ ${formatBdt(monthly5Pct)}/মাস → পার্সোনাল" else "৳ ${formatBdt(monthly5Pct)}/mo → Personal"
+                        )
+                        FundBreakdownRow(
+                            label = if (strings.isBangla) "ব্যর্থ মাস (<৮০% → ১০%)" else "Failed month (<80% → 10%)",
+                            value = if (strings.isBangla) "৳ ${formatBdt(opening10Pct)} → সাদাকা" else "৳ ${formatBdt(opening10Pct)} → Sadaqah"
+                        )
+                        HorizontalDivider(color = CardHairlineBorder)
+                        FundBreakdownRow(
+                            label = if (strings.isBangla) "৬ মাসের পূর্ণ সেলফ-রিওয়ার্ড (৩৫%)" else "Full 6-month Self-Reward (35%)",
+                            value = "৳ ${formatBdt(fullSixMonthReward35Pct)}",
+                            highlightValue = true
+                        )
+                    }
                 }
             }
 
@@ -280,7 +342,7 @@ fun FundScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = entry.monthDisplayLabel,
+                                    text = localizedFundEntryTitle(entry, strings.isBangla),
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
@@ -294,7 +356,7 @@ fun FundScreen(
                                 entry.isCurrentActiveMonth -> {
                                     StatusPillBadge(
                                         text = if (strings.isBangla) "চলমান" else "In Progress",
-                                        tone = PillTone.OUTLINE
+                                        tone = PillTone.EMERALD
                                     )
                                 }
 
@@ -328,7 +390,7 @@ fun FundScreen(
             // 6. Sadaqah Jariyah Achiever Attribution Card
             latestSadaqah?.let { sadaqah ->
                 item {
-                    AccountabilityCard(topAccentColor = AntiqueGold) {
+                    AccountabilityCard {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -376,11 +438,57 @@ fun FundScreen(
                     }
                 }
             }
+
+            if (exportReportUnlocked) {
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            val summary = buildString {
+                                appendLine(
+                                    if (strings.isBangla) "📊 GoalFlow — মাসিক রিপোর্ট (${state.user.fullName})"
+                                    else "📊 GoalFlow — Monthly Report (${state.user.fullName})"
+                                )
+                                appendLine("Overall: ${DecimalInputHelper.formatPercentOneDecimal(state.goalFlowSummary.overallPercent)} | Goal: ${DecimalInputHelper.formatPercentOneDecimal(state.goalFlowSummary.goalScore.weightedPercent)} | Habit: ${DecimalInputHelper.formatPercentOneDecimal(state.goalFlowSummary.habitScore.weightedPercent)}")
+                                appendLine("Personal Vault: ৳ ${formatBdt(state.fundSummary.personalVaultBalanceBdt)} | Sadaqah: ৳ ${formatBdt(myForfeitedSadaqahBdt)}")
+                            }
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, summary)
+                            }
+                            context.startActivity(
+                                Intent.createChooser(
+                                    shareIntent,
+                                    if (strings.isBangla) "মাসিক রিপোর্ট শেয়ার করুন" else "Export Monthly Report"
+                                )
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, CardHairlineBorder)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = null,
+                            tint = ForestEmerald,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (strings.isBangla) "মাসিক রিপোর্ট এক্সপোর্ট / শেয়ার করুন" else "Export / Share Monthly Report",
+                            fontWeight = FontWeight.SemiBold,
+                            color = ForestEmeraldDark
+                        )
+                    }
+                }
+            }
         }
     }
 
     if (showEditIncomeDialog) {
         var text by remember(income) { mutableStateOf(income.toString()) }
+        var validationError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showEditIncomeDialog = false },
             title = {
@@ -394,7 +502,7 @@ fun FundScreen(
                     )
                     OutlinedTextField(
                         value = text,
-                        onValueChange = { v -> text = v.filter { it.isDigit() } },
+                        onValueChange = { v -> text = DecimalInputHelper.sanitizeWholeNumberInput(v) },
                         label = { Text(strings.monthlyIncomeLabel) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -405,9 +513,17 @@ fun FundScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val parsed = text.toLongOrNull() ?: income
-                        onUpdateMonthlyIncome(parsed)
-                        showEditIncomeDialog = false
+                        val parsed = text.toLongOrNull()
+                        if (parsed == null || parsed <= 0L) {
+                            validationError = if (strings.isBangla) {
+                                "অনুগ্রহ করে আপনার মাসিক আয় (০-এর বেশি) সঠিকভাবে লিখুন।"
+                            } else {
+                                "Please enter a valid monthly income greater than 0."
+                            }
+                        } else {
+                            onUpdateMonthlyIncome(parsed)
+                            showEditIncomeDialog = false
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ForestEmerald)
                 ) {
@@ -419,6 +535,11 @@ fun FundScreen(
                     Text(if (strings.isBangla) "বাতিল" else "Cancel")
                 }
             }
+        )
+
+        ValidationWarningPopup(
+            message = validationError,
+            onDismiss = { validationError = null }
         )
     }
 
@@ -457,6 +578,71 @@ fun FundScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun FundBreakdownRow(
+    label: String,
+    value: String,
+    highlightValue: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (highlightValue) CharcoalInk else WarmSlate,
+            fontWeight = if (highlightValue) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 2,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 10.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (highlightValue) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (highlightValue) ForestEmeraldDark else CharcoalInk,
+            softWrap = false,
+            maxLines = 1
+        )
+    }
+}
+
+private fun localizedFundEntryTitle(
+    entry: MonthlyFundEntry,
+    isBangla: Boolean
+): String {
+    val raw = entry.monthDisplayLabel
+    val isStandardAutoLabel = entry.isCurrentActiveMonth ||
+        raw.contains("শুরু জমা") ||
+        raw.contains("মাস ") ||
+        raw.startsWith("Month ")
+    if (!isStandardAutoLabel && raw.isNotBlank()) return raw
+
+    val calc = com.accountabilityos.domain.usecase.GoalTimelineCalculator()
+    return if (isBangla) {
+        val mNum = calc.toBanglaDigits(entry.monthNumberInCycle)
+        val rate = calc.toBanglaDigits(entry.pledgeRatePercent)
+        val kind = if (entry.isOpeningDeposit || entry.monthNumberInCycle == 1) "শুরু জমা" else "জমা"
+        val activeSuffix = if (entry.isCurrentActiveMonth) {
+            " (চলমান: ${calc.toBanglaDigits(entry.completionPercentage)}%)"
+        } else {
+            ""
+        }
+        "মাস $mNum · $rate% $kind$activeSuffix"
+    } else {
+        val kind = if (entry.isOpeningDeposit || entry.monthNumberInCycle == 1) "Opening Deposit" else "Deposit"
+        val activeSuffix = if (entry.isCurrentActiveMonth) {
+            " (Active: ${entry.completionPercentage}%)"
+        } else {
+            ""
+        }
+        "Month ${entry.monthNumberInCycle} · ${entry.pledgeRatePercent}% $kind$activeSuffix"
     }
 }
 
