@@ -117,6 +117,37 @@ data class SadaqahDisbursementEntity(
     val creditedAchieversCsv: String
 )
 
+@Entity(tableName = "weekly_schedule_slots")
+data class WeeklyScheduleSlotEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val groupId: String?,
+    val weeklyGoalId: String,
+    val weeklyGoalTitle: String,
+    val title: String,
+    val slotType: String,
+    val timeLabel: String,
+    val daysOfWeekCsv: String,
+    val priorityRank: String,
+    val isDefaultSeed: Boolean = false
+)
+
+@Entity(tableName = "daily_progress_logs")
+data class DailyProgressLogEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val groupId: String?,
+    val scheduleSlotId: String?,
+    val scheduleSlotTitle: String,
+    val weeklyGoalId: String,
+    val logDateIso: String,
+    val makeupForDateIso: String?,
+    val completedUnits: Int,
+    val unitLabel: String,
+    val note: String,
+    val isDefaultSeed: Boolean = false
+)
+
 @Dao
 interface AccountabilityDao {
     @Query("SELECT COUNT(*) FROM goals")
@@ -226,6 +257,46 @@ interface AccountabilityDao {
 
     @Query("DELETE FROM sadaqah_disbursements")
     suspend fun deleteAllSadaqahDisbursements()
+
+    // Weekly Schedule Slots & Daily Progress Logs
+    @Query("SELECT COUNT(*) FROM weekly_schedule_slots")
+    suspend fun countScheduleSlots(): Int
+
+    @Query("SELECT * FROM weekly_schedule_slots")
+    fun observeScheduleSlots(): Flow<List<WeeklyScheduleSlotEntity>>
+
+    @Query("SELECT * FROM weekly_schedule_slots WHERE id = :id LIMIT 1")
+    suspend fun getScheduleSlotById(id: String): WeeklyScheduleSlotEntity?
+
+    @Upsert
+    suspend fun upsertScheduleSlots(items: List<WeeklyScheduleSlotEntity>)
+
+    @Upsert
+    suspend fun upsertScheduleSlot(item: WeeklyScheduleSlotEntity)
+
+    @Query("DELETE FROM weekly_schedule_slots WHERE id = :id AND isDefaultSeed = 1")
+    suspend fun deleteDefaultScheduleSlotById(id: String): Int
+
+    @Query("DELETE FROM weekly_schedule_slots WHERE isDefaultSeed = 1")
+    suspend fun deleteAllDefaultScheduleSlots()
+
+    @Query("SELECT * FROM daily_progress_logs ORDER BY logDateIso DESC, rowid DESC")
+    fun observeDailyProgressLogs(): Flow<List<DailyProgressLogEntity>>
+
+    @Query("SELECT * FROM daily_progress_logs WHERE id = :id LIMIT 1")
+    suspend fun getProgressLogById(id: String): DailyProgressLogEntity?
+
+    @Upsert
+    suspend fun upsertProgressLogs(items: List<DailyProgressLogEntity>)
+
+    @Upsert
+    suspend fun upsertProgressLog(item: DailyProgressLogEntity)
+
+    @Query("DELETE FROM daily_progress_logs WHERE id = :id AND isDefaultSeed = 1")
+    suspend fun deleteDefaultProgressLogById(id: String): Int
+
+    @Query("DELETE FROM daily_progress_logs WHERE isDefaultSeed = 1")
+    suspend fun deleteAllDefaultProgressLogs()
 }
 
 @Database(
@@ -236,9 +307,11 @@ interface AccountabilityDao {
         GroupMemberEntity::class,
         WeeklySubmissionEntity::class,
         FundEntryEntity::class,
-        SadaqahDisbursementEntity::class
+        SadaqahDisbursementEntity::class,
+        WeeklyScheduleSlotEntity::class,
+        DailyProgressLogEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class AccountabilityDatabase : RoomDatabase() {

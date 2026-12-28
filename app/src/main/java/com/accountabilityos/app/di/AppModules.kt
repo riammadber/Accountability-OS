@@ -22,6 +22,7 @@ val domainModule = module {
     factory { EvaluateFeatureAccessUseCase() }
     factory { ValidateGoalAndHabitRulesUseCase() }
     factory { RotateMonthlyCaptainUseCase() }
+    factory { CalculateGoalHierarchyRollupUseCase() }
 }
 
 private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -37,6 +38,48 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `weekly_schedule_slots` (
+                `id` TEXT NOT NULL,
+                `userId` TEXT NOT NULL,
+                `groupId` TEXT,
+                `weeklyGoalId` TEXT NOT NULL,
+                `weeklyGoalTitle` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `slotType` TEXT NOT NULL,
+                `timeLabel` TEXT NOT NULL,
+                `daysOfWeekCsv` TEXT NOT NULL,
+                `priorityRank` TEXT NOT NULL,
+                `isDefaultSeed` INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `daily_progress_logs` (
+                `id` TEXT NOT NULL,
+                `userId` TEXT NOT NULL,
+                `groupId` TEXT,
+                `scheduleSlotId` TEXT,
+                `scheduleSlotTitle` TEXT NOT NULL,
+                `weeklyGoalId` TEXT NOT NULL,
+                `logDateIso` TEXT NOT NULL,
+                `makeupForDateIso` TEXT,
+                `completedUnits` INTEGER NOT NULL,
+                `unitLabel` TEXT NOT NULL,
+                `note` TEXT NOT NULL,
+                `isDefaultSeed` INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 val dataModule = module {
     single { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     single {
@@ -44,7 +87,7 @@ val dataModule = module {
             androidContext(),
             AccountabilityDatabase::class.java,
             "accountability_os.db"
-        ).addMigrations(MIGRATION_1_2).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
     single { get<AccountabilityDatabase>().accountabilityDao() }
     single { SupabaseSyncService() }
@@ -56,7 +99,8 @@ val dataModule = module {
             supabaseSync = get(),
             validator = get(),
             rotateCaptainUseCase = get(),
-            fundSettlementUseCase = get()
+            fundSettlementUseCase = get(),
+            rollupUseCase = get()
         )
     }
 }

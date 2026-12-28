@@ -2,6 +2,7 @@ package com.accountabilityos.app.presentation
 
 import com.accountabilityos.domain.model.*
 import com.accountabilityos.domain.repository.AccountabilityRepository
+import com.accountabilityos.domain.usecase.CalculateGoalHierarchyRollupUseCase
 import com.accountabilityos.domain.usecase.CalculateMonthlyFundSettlementUseCase
 import com.accountabilityos.domain.usecase.EvaluateCompletionScoreUseCase
 import com.accountabilityos.domain.usecase.EvaluateFeatureAccessUseCase
@@ -117,6 +118,82 @@ class AccountabilityViewModelTest {
 
         collector.cancel()
     }
+
+    @Test
+    fun `logging daily routine slot progress automatically updates locked weekly and monthly goals`() = runTest {
+        val collector = backgroundScope.launch(testDispatcher) { viewModel.uiState.collect {} }
+
+        val monthlyGoal = SmartGoal(
+            id = "gm1", userId = "u_mgr", groupId = "g1", parentGoalId = null,
+            horizon = GoalHorizon.MONTHLY, lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+            priorityRank = GoalPriorityRank.PRIMARY_MUST_DO, periodLabel = "Month 1",
+            title = "Complete 3 Coaching Chapters", measurableMetric = "3 chapters",
+            targetValue = 3, currentValue = 0, unit = "চ্যাপ্টার"
+        )
+        val weeklyGoal = SmartGoal(
+            id = "gw1", userId = "u_mgr", groupId = "g1", parentGoalId = "gm1",
+            horizon = GoalHorizon.WEEKLY, lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+            priorityRank = GoalPriorityRank.PRIMARY_MUST_DO, periodLabel = "Week 1",
+            title = "Coaching 3 Chapters", measurableMetric = "3 chapters",
+            targetValue = 3, currentValue = 0, unit = "চ্যাপ্টার"
+        )
+        fakeRepo.createSmartGoal(monthlyGoal)
+        fakeRepo.createSmartGoal(weeklyGoal)
+
+        val coachingSlot = WeeklyScheduleSlot(
+            id = "s1", userId = "u_mgr", groupId = "g1", weeklyGoalId = "gw1",
+            weeklyGoalTitle = "Week 1", title = "Coaching",
+            slotType = ScheduleSlotType.FIXED_TIME, timeLabel = "8am-9am",
+            daysOfWeek = setOf(RoutineDay.SATURDAY, RoutineDay.MONDAY, RoutineDay.WEDNESDAY),
+            priorityRank = GoalPriorityRank.PRIMARY_MUST_DO
+        )
+
+        viewModel.logDailySlotProgress(coachingSlot, 1, "চ্যাপ্টার", "Sat Ch 1", null)
+        viewModel.logDailySlotProgress(coachingSlot, 2, "চ্যাপ্টার", "Mon+Wed Ch 2 & 3", null)
+
+        val updatedGoals = viewModel.uiState.value.goals.associateBy { it.id }
+        assertEquals(100, updatedGoals.getValue("gw1").progressPercent)
+        assertEquals(100, updatedGoals.getValue("gm1").progressPercent)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun `creating unified 4-level LinkedIn cascade sets distinct targets and rolls up weekly input across all 4 horizons`() = runTest {
+        val collector = backgroundScope.launch(testDispatcher) { viewModel.uiState.collect {} }
+
+        viewModel.addGoalCascade(
+            title = "LinkedIn Followers",
+            unit = "টি",
+            sixMonthTarget = 10_000,
+            quarterTarget = 2_500,
+            monthlyTarget = 800,
+            weeklyTarget = 200,
+            lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
+            priorityRank = GoalPriorityRank.PRIMARY_MUST_DO
+        )
+
+        val created = viewModel.uiState.value.goals.filter { it.title == "LinkedIn Followers" }
+        assertEquals(4, created.size)
+
+        val weeklyGoal = created.first { it.horizon == GoalHorizon.WEEKLY }
+        viewModel.logWeeklyGoalProgress(weeklyGoal, 100, "First 100 followers")
+
+        val byHorizon = viewModel.uiState.value.goals
+            .filter { it.title == "LinkedIn Followers" }
+            .associateBy { it.horizon }
+
+        assertEquals(100, byHorizon.getValue(GoalHorizon.WEEKLY).currentValue)
+        assertEquals(200, byHorizon.getValue(GoalHorizon.WEEKLY).targetValue)
+        assertEquals(100, byHorizon.getValue(GoalHorizon.MONTHLY).currentValue)
+        assertEquals(800, byHorizon.getValue(GoalHorizon.MONTHLY).targetValue)
+        assertEquals(100, byHorizon.getValue(GoalHorizon.QUARTERLY).currentValue)
+        assertEquals(2_500, byHorizon.getValue(GoalHorizon.QUARTERLY).targetValue)
+        assertEquals(100, byHorizon.getValue(GoalHorizon.SIX_MONTH).currentValue)
+        assertEquals(10_000, byHorizon.getValue(GoalHorizon.SIX_MONTH).targetValue)
+
+        collector.cancel()
+    }
 }
 
 private class FakeAccountabilityRepository : AccountabilityRepository {
@@ -165,7 +242,10 @@ private class FakeAccountabilityRepository : AccountabilityRepository {
         }
     )
 
-    private val goalsFlow = MutableStateFlow<List<SmartGoal>>(emptyList())
+    private val rollup = CalculateGoalHierarchyRollupUseCase()
+    private val rawGoalsFlow = MutableStateFlow<List<SmartGoal>>(emptyList())
+    private val scheduleSlotsFlow = MutableStateFlow<List<WeeklyScheduleSlot>>(emptyList())
+    private val progressLogsFlow = MutableStateFlow<List<DailyProgressLog>>(emptyList())
     private val habitsFlow = MutableStateFlow<List<Habit>>(emptyList())
     private val submissionsFlow = MutableStateFlow<List<WeeklySubmission>>(emptyList())
     private val fundEntriesFlow = MutableStateFlow<List<MonthlyFundEntry>>(emptyList())
@@ -181,7 +261,12 @@ private class FakeAccountabilityRepository : AccountabilityRepository {
 
     override fun observeCurrentUser(): Flow<UserProfile> = userFlow
     override fun observeActiveGroup(): Flow<AccountabilityGroup> = groupFlow
-    override fun observeGoals(): Flow<List<SmartGoal>> = goalsFlow
+    override fun observeGoals(): Flow<List<SmartGoal>> =
+        kotlinx.coroutines.flow.combine(rawGoalsFlow, progressLogsFlow) { g, l ->
+            rollup.computeRolledUpGoals(g, l)
+        }
+    override fun observeScheduleSlots(): Flow<List<WeeklyScheduleSlot>> = scheduleSlotsFlow
+    override fun observeDailyProgressLogs(): Flow<List<DailyProgressLog>> = progressLogsFlow
     override fun observeDailyTasks(): Flow<List<DailyTask>> = tasksFlow
     override fun observeHabits(): Flow<List<Habit>> = habitsFlow
     override fun observeWeeklySubmissions(): Flow<List<WeeklySubmission>> = submissionsFlow
@@ -218,18 +303,42 @@ private class FakeAccountabilityRepository : AccountabilityRepository {
     }
 
     override suspend fun createSmartGoal(goal: SmartGoal): Result<Unit> {
-        goalsFlow.value = goalsFlow.value + goal
+        rawGoalsFlow.value = rawGoalsFlow.value + goal.copy(currentValue = 0)
         return Result.success(Unit)
     }
 
-    override suspend fun updateGoalProgress(goalId: String, newCurrentValue: Int): Result<Unit> =
-        Result.success(Unit)
+    override suspend fun createGoalCascade(goals: List<SmartGoal>): Result<Unit> {
+        rawGoalsFlow.value = rawGoalsFlow.value + goals.map { it.copy(currentValue = 0) }
+        return Result.success(Unit)
+    }
 
     override suspend fun deleteDefaultGoal(goalId: String): Result<Unit> {
-        val target = goalsFlow.value.firstOrNull { it.id == goalId }
+        val target = rawGoalsFlow.value.firstOrNull { it.id == goalId }
             ?: return Result.failure(IllegalArgumentException("Not found"))
         if (!target.isDefaultSeed) return Result.failure(IllegalStateException("Not default"))
-        goalsFlow.value = goalsFlow.value.filterNot { it.id == goalId }
+        rawGoalsFlow.value = rawGoalsFlow.value.filterNot { it.id == goalId }
+        return Result.success(Unit)
+    }
+
+    override suspend fun createScheduleSlot(slot: WeeklyScheduleSlot): Result<Unit> {
+        scheduleSlotsFlow.value = scheduleSlotsFlow.value + slot
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteDefaultScheduleSlot(slotId: String): Result<Unit> {
+        scheduleSlotsFlow.value = scheduleSlotsFlow.value.filterNot { it.id == slotId && it.isDefaultSeed }
+        return Result.success(Unit)
+    }
+
+    override suspend fun logDailySlotProgress(log: DailyProgressLog, todayIso: String): Result<Unit> {
+        val check = rollup.validateDailyProgressLog(log.completedUnits, log.makeupForDateIso ?: log.logDateIso, todayIso)
+        if (check.isFailure) return check
+        progressLogsFlow.value = progressLogsFlow.value + log
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteDefaultProgressLog(logId: String): Result<Unit> {
+        progressLogsFlow.value = progressLogsFlow.value.filterNot { it.id == logId && it.isDefaultSeed }
         return Result.success(Unit)
     }
 
@@ -266,7 +375,9 @@ private class FakeAccountabilityRepository : AccountabilityRepository {
     }
 
     override suspend fun clearAllDefaultSeedItems(): Result<Unit> {
-        goalsFlow.value = goalsFlow.value.filterNot { it.isDefaultSeed }
+        rawGoalsFlow.value = rawGoalsFlow.value.filterNot { it.isDefaultSeed }
+        scheduleSlotsFlow.value = scheduleSlotsFlow.value.filterNot { it.isDefaultSeed }
+        progressLogsFlow.value = progressLogsFlow.value.filterNot { it.isDefaultSeed }
         tasksFlow.value = tasksFlow.value.filterNot { it.isDefaultSeed }
         habitsFlow.value = habitsFlow.value.filterNot { it.isDefaultSeed }
         return Result.success(Unit)

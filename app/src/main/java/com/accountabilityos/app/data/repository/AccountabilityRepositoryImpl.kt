@@ -7,6 +7,7 @@ import com.accountabilityos.app.data.local.*
 import com.accountabilityos.app.data.remote.SupabaseSyncService
 import com.accountabilityos.domain.model.*
 import com.accountabilityos.domain.repository.AccountabilityRepository
+import com.accountabilityos.domain.usecase.CalculateGoalHierarchyRollupUseCase
 import com.accountabilityos.domain.usecase.CalculateMonthlyFundSettlementUseCase
 import com.accountabilityos.domain.usecase.RotateMonthlyCaptainUseCase
 import com.accountabilityos.domain.usecase.ValidateGoalAndHabitRulesUseCase
@@ -26,7 +27,8 @@ class AccountabilityRepositoryImpl(
     private val supabaseSync: SupabaseSyncService,
     private val validator: ValidateGoalAndHabitRulesUseCase,
     private val rotateCaptainUseCase: RotateMonthlyCaptainUseCase,
-    private val fundSettlementUseCase: CalculateMonthlyFundSettlementUseCase
+    private val fundSettlementUseCase: CalculateMonthlyFundSettlementUseCase,
+    private val rollupUseCase: CalculateGoalHierarchyRollupUseCase
 ) : AccountabilityRepository {
 
     private object Keys {
@@ -37,6 +39,7 @@ class AccountabilityRepositoryImpl(
         val COVENANT_ACCEPTED = booleanPreferencesKey("covenant_accepted")
         val GROUP_ENABLED_FEATURES = stringSetPreferencesKey("group_enabled_features")
         val INITIAL_SEED_COMPLETED = booleanPreferencesKey("initial_seed_completed")
+        val SCHEDULE_SEED_COMPLETED = booleanPreferencesKey("schedule_seed_completed")
 
         fun captainIdKey(subTeamId: String) = stringPreferencesKey("captain_id_$subTeamId")
         fun captainMonthKey(subTeamId: String) = stringPreferencesKey("captain_month_$subTeamId")
@@ -52,6 +55,15 @@ class AccountabilityRepositoryImpl(
                 }
                 context.accountabilityDataStore.edit {
                     it[Keys.INITIAL_SEED_COMPLETED] = true
+                    it[Keys.SCHEDULE_SEED_COMPLETED] = true
+                }
+            } else if (!(prefs[Keys.SCHEDULE_SEED_COMPLETED] ?: false)) {
+                val hasDefaultGoals = dao.observeGoals().first().any { it.isDefaultSeed }
+                if (hasDefaultGoals && dao.countScheduleSlots() == 0) {
+                    InitialSeedData.seedDefaultScheduleAndLogs(dao)
+                }
+                context.accountabilityDataStore.edit {
+                    it[Keys.SCHEDULE_SEED_COMPLETED] = true
                 }
             }
         }
@@ -138,8 +150,21 @@ class AccountabilityRepositoryImpl(
         )
     }
 
-    override fun observeGoals(): Flow<List<SmartGoal>> =
-        dao.observeGoals().map { list -> list.map { it.toDomain() } }
+    override fun observeGoals(): Flow<List<SmartGoal>> = combine(
+        dao.observeGoals(),
+        dao.observeDailyProgressLogs()
+    ) { goalEntities, logEntities ->
+        rollupUseCase.computeRolledUpGoals(
+            goals = goalEntities.map { it.toDomain() },
+            progressLogs = logEntities.map { it.toDomain() }
+        )
+    }
+
+    override fun observeScheduleSlots(): Flow<List<WeeklyScheduleSlot>> =
+        dao.observeScheduleSlots().map { list -> list.map { it.toDomain() } }
+
+    override fun observeDailyProgressLogs(): Flow<List<DailyProgressLog>> =
+        dao.observeDailyProgressLogs().map { list -> list.map { it.toDomain() } }
 
     override fun observeDailyTasks(): Flow<List<DailyTask>> =
         dao.observeDailyTasks().map { list -> list.map { it.toDomain() } }
@@ -234,14 +259,66 @@ class AccountabilityRepositoryImpl(
             existingMonthlyGoalsForPeriod = monthlyExisting
         )
         if (check.isFailure) return check
-        dao.upsertGoal(goal.toEntity())
+        // New goals ALWAYS start at 0 currentValue — progress comes strictly from Daily Logs!
+        dao.upsertGoal(goal.copy(currentValue = 0).toEntity())
         return Result.success(Unit)
     }
 
-    override suspend fun updateGoalProgress(goalId: String, newCurrentValue: Int): Result<Unit> {
-        val existing = dao.getGoalById(goalId)
-            ?: return Result.failure(IllegalArgumentException("Goal not found"))
-        dao.upsertGoal(existing.copy(currentValue = newCurrentValue.coerceIn(0, existing.targetValue)))
+    override suspend fun createGoalCascade(goals: List<SmartGoal>): Result<Unit> {
+        if (goals.isEmpty()) {
+            return Result.failure(IllegalArgumentException("গোল তালিকা খালি"))
+        }
+        dao.upsertGoals(goals.map { it.copy(currentValue = 0).toEntity() })
+        return Result.success(Unit)
+    }
+
+    override suspend fun createScheduleSlot(slot: WeeklyScheduleSlot): Result<Unit> {
+        if (slot.title.isBlank() || slot.weeklyGoalId.isBlank() || slot.daysOfWeek.isEmpty()) {
+            return Result.failure(IllegalArgumentException("কাজের নাম, বার এবং সাপ্তাহিক গোল নির্বাচন করুন"))
+        }
+        dao.upsertScheduleSlot(slot.toEntity())
+        supabaseSync.syncScheduleSlot(slot)
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteDefaultScheduleSlot(slotId: String): Result<Unit> {
+        val existing = dao.getScheduleSlotById(slotId)
+            ?: return Result.failure(IllegalArgumentException("Schedule slot not found"))
+        val check = validator.validateDefaultItemDeletion(existing.isDefaultSeed)
+        if (check.isFailure) return check
+
+        markSeedCompleted()
+        dao.deleteDefaultScheduleSlotById(slotId)
+        return Result.success(Unit)
+    }
+
+    override suspend fun logDailySlotProgress(
+        log: DailyProgressLog,
+        todayIso: String
+    ): Result<Unit> {
+        val targetDateToValidate = log.makeupForDateIso ?: log.logDateIso
+        val check = rollupUseCase.validateDailyProgressLog(
+            completedUnits = log.completedUnits,
+            logDateIso = targetDateToValidate,
+            todayIso = todayIso
+        )
+        if (check.isFailure) return check
+
+        dao.upsertProgressLog(log.toEntity())
+        refreshCurrentUserTaskProgress()
+        supabaseSync.syncDailyProgressLog(log)
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteDefaultProgressLog(logId: String): Result<Unit> {
+        val existing = dao.getProgressLogById(logId)
+            ?: return Result.failure(IllegalArgumentException("Log not found"))
+        val check = validator.validateDefaultItemDeletion(existing.isDefaultSeed)
+        if (check.isFailure) return check
+
+        markSeedCompleted()
+        dao.deleteDefaultProgressLogById(logId)
+        refreshCurrentUserTaskProgress()
         return Result.success(Unit)
     }
 
@@ -357,6 +434,8 @@ class AccountabilityRepositoryImpl(
 
     override suspend fun clearAllDefaultSeedItems(): Result<Unit> {
         markSeedCompleted()
+        dao.deleteAllDefaultProgressLogs()
+        dao.deleteAllDefaultScheduleSlots()
         dao.deleteAllDefaultDailyTasks()
         dao.deleteAllDefaultGoals()
         dao.deleteAllDefaultHabits()
@@ -368,6 +447,7 @@ class AccountabilityRepositoryImpl(
     private suspend fun markSeedCompleted() {
         context.accountabilityDataStore.edit { prefs ->
             prefs[Keys.INITIAL_SEED_COMPLETED] = true
+            prefs[Keys.SCHEDULE_SEED_COMPLETED] = true
         }
     }
 

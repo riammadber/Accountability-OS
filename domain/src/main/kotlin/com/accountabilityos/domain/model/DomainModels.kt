@@ -38,7 +38,18 @@ data class SmartGoal(
     val isDefaultSeed: Boolean = false
 ) {
     val progressPercent: Int
-        get() = if (targetValue <= 0) 0 else ((currentValue * 100) / targetValue).coerceIn(0, 100)
+        get() = if (targetValue <= 0) 0 else ((currentValue.toLong() * 100L) / targetValue.toLong()).toInt().coerceIn(0, 100)
+
+    val formattedProgressPercent: String
+        get() {
+            if (targetValue <= 0 || currentValue <= 0) return "0%"
+            val exact = (currentValue.toDouble() * 100.0) / targetValue.toDouble()
+            return if (exact < 1.0) {
+                String.format(java.util.Locale.US, "%.1f%%", exact)
+            } else {
+                "${exact.toInt().coerceIn(0, 100)}%"
+            }
+        }
 }
 
 data class DailyTask(
@@ -176,4 +187,33 @@ data class FundCycleSummary(
     val refundableSelfRewardBdt: Long,
     val isEligibleForFullRefund: Boolean,
     val entries: List<MonthlyFundEntry>
+)
+
+data class WeeklyScheduleSlot(
+    val id: String,
+    val userId: String,
+    val groupId: String?,
+    val weeklyGoalId: String,
+    val weeklyGoalTitle: String,
+    val title: String,
+    val slotType: ScheduleSlotType,
+    val timeLabel: String,
+    val daysOfWeek: Set<RoutineDay>,
+    val priorityRank: GoalPriorityRank,
+    val isDefaultSeed: Boolean = false
+)
+
+data class DailyProgressLog(
+    val id: String,
+    val userId: String,
+    val groupId: String?,
+    val scheduleSlotId: String?,
+    val scheduleSlotTitle: String,
+    val weeklyGoalId: String,
+    val logDateIso: String,
+    val makeupForDateIso: String? = null,
+    val completedUnits: Int,
+    val unitLabel: String = "চ্যাপ্টার",
+    val note: String = "",
+    val isDefaultSeed: Boolean = false
 )

@@ -7,6 +7,8 @@ interface AccountabilityRepository {
     fun observeCurrentUser(): Flow<UserProfile>
     fun observeActiveGroup(): Flow<AccountabilityGroup>
     fun observeGoals(): Flow<List<SmartGoal>>
+    fun observeScheduleSlots(): Flow<List<WeeklyScheduleSlot>>
+    fun observeDailyProgressLogs(): Flow<List<DailyProgressLog>>
     fun observeDailyTasks(): Flow<List<DailyTask>>
     fun observeHabits(): Flow<List<Habit>>
     fun observeWeeklySubmissions(): Flow<List<WeeklySubmission>>
@@ -19,10 +21,14 @@ interface AccountabilityRepository {
     suspend fun updatePrivateMonthlyIncome(monthlyIncomeBdt: Long): Result<Unit>
     suspend fun resetFundLedgerToFreshCycle(): Result<Unit>
 
-    // Goals & Linked Daily Tasks
+    // Goals, Weekly Schedule & Daily Progress Auto-Rollup (No manual goal % mutation!)
     suspend fun createSmartGoal(goal: SmartGoal): Result<Unit>
-    suspend fun updateGoalProgress(goalId: String, newCurrentValue: Int): Result<Unit>
+    suspend fun createGoalCascade(goals: List<SmartGoal>): Result<Unit>
     suspend fun deleteDefaultGoal(goalId: String): Result<Unit>
+    suspend fun createScheduleSlot(slot: WeeklyScheduleSlot): Result<Unit>
+    suspend fun deleteDefaultScheduleSlot(slotId: String): Result<Unit>
+    suspend fun logDailySlotProgress(log: DailyProgressLog, todayIso: String): Result<Unit>
+    suspend fun deleteDefaultProgressLog(logId: String): Result<Unit>
     suspend fun createDailyTask(task: DailyTask): Result<Unit>
     suspend fun toggleDailyTask(taskId: String): Result<Unit>
     suspend fun deleteDefaultDailyTask(taskId: String): Result<Unit>

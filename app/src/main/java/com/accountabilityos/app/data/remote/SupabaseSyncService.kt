@@ -1,8 +1,10 @@
 package com.accountabilityos.app.data.remote
 
 import com.accountabilityos.app.BuildConfig
+import com.accountabilityos.domain.model.DailyProgressLog
 import com.accountabilityos.domain.model.DailyTask
 import com.accountabilityos.domain.model.UnlockableFeature
+import com.accountabilityos.domain.model.WeeklyScheduleSlot
 import com.accountabilityos.domain.model.WeeklySubmission
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
@@ -48,6 +50,32 @@ data class RemoteFeatureOverrideDto(
     @SerialName("feature_key") val featureKey: String,
     @SerialName("is_unlocked") val isUnlocked: Boolean,
     @SerialName("updated_by") val updatedBy: String
+)
+
+@Serializable
+data class RemoteScheduleSlotDto(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("group_id") val groupId: String?,
+    @SerialName("weekly_goal_id") val weeklyGoalId: String,
+    val title: String,
+    @SerialName("slot_type") val slotType: String,
+    @SerialName("time_label") val timeLabel: String,
+    @SerialName("days_of_week") val daysOfWeek: List<String>,
+    @SerialName("priority_rank") val priorityRank: String
+)
+
+@Serializable
+data class RemoteDailyProgressLogDto(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("group_id") val groupId: String?,
+    @SerialName("schedule_slot_id") val scheduleSlotId: String?,
+    @SerialName("weekly_goal_id") val weeklyGoalId: String,
+    @SerialName("log_date") val logDate: String,
+    @SerialName("makeup_for_date") val makeupForDate: String?,
+    @SerialName("completed_units") val completedUnits: Int,
+    val note: String
 )
 
 class SupabaseSyncService {
@@ -141,5 +169,39 @@ class SupabaseSyncService {
                 onConflict = "group_member_id,feature_key"
             }
         }
+    }
+
+    suspend fun syncScheduleSlot(slot: WeeklyScheduleSlot): Result<Unit> = suspendSafeCatching {
+        val activeClient = client ?: return Result.success(Unit)
+        activeClient.from("weekly_schedule_slots").upsert(
+            RemoteScheduleSlotDto(
+                id = slot.id,
+                userId = slot.userId,
+                groupId = slot.groupId,
+                weeklyGoalId = slot.weeklyGoalId,
+                title = slot.title,
+                slotType = slot.slotType.name,
+                timeLabel = slot.timeLabel,
+                daysOfWeek = slot.daysOfWeek.sortedBy { it.orderIndex }.map { it.shortEn.uppercase() },
+                priorityRank = slot.priorityRank.name
+            )
+        )
+    }
+
+    suspend fun syncDailyProgressLog(log: DailyProgressLog): Result<Unit> = suspendSafeCatching {
+        val activeClient = client ?: return Result.success(Unit)
+        activeClient.from("daily_progress_logs").upsert(
+            RemoteDailyProgressLogDto(
+                id = log.id,
+                userId = log.userId,
+                groupId = log.groupId,
+                scheduleSlotId = log.scheduleSlotId,
+                weeklyGoalId = log.weeklyGoalId,
+                logDate = log.logDateIso,
+                makeupForDate = log.makeupForDateIso,
+                completedUnits = log.completedUnits,
+                note = log.note
+            )
+        )
     }
 }

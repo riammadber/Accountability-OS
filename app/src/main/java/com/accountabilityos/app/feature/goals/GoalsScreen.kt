@@ -12,11 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,29 +20,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.accountabilityos.app.core.designsystem.*
 import com.accountabilityos.app.core.strings.LocalAppStrings
 import com.accountabilityos.app.presentation.AccountabilityUiState
 import com.accountabilityos.domain.model.*
+import java.text.NumberFormat
+import java.util.Locale
 
 @Composable
 fun GoalsScreen(
     state: AccountabilityUiState,
-    onAddSmartGoal: (
+    onAddGoalCascade: (
         title: String,
-        metric: String,
-        targetValue: Int,
-        horizon: GoalHorizon,
+        unit: String,
+        sixMonthTarget: Int,
+        quarterTarget: Int,
+        monthlyTarget: Int,
+        weeklyTarget: Int,
         lifePriority: LifePriority,
-        rank: GoalPriorityRank,
-        periodLabel: String,
-        whyImportant: String,
-        parentGoal: SmartGoal?
+        rank: GoalPriorityRank
     ) -> Unit,
-    onIncrementGoalProgress: (SmartGoal) -> Unit,
+    onLogWeeklyGoalProgress: (weeklyGoal: SmartGoal, completedUnits: Int, note: String) -> Unit,
     onDeleteDefaultGoal: (String) -> Unit,
+    onDeleteDefaultLog: (String) -> Unit,
     onClearAllDefaults: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -58,10 +55,11 @@ fun GoalsScreen(
             GoalHorizon.WEEKLY
         )
     }
-    var selectedHorizonIndex by remember { mutableIntStateOf(2) } // Default: Month
+    var selectedHorizonIndex by remember { mutableIntStateOf(3) } // Default open on Weekly or switch freely
     var selectedPriorityFilter by remember { mutableStateOf<LifePriority?>(null) }
     var showSmartWizard by remember { mutableStateOf(false) }
     var showClearDefaultsConfirm by remember { mutableStateOf(false) }
+    var activeWeeklyGoalForUpdate by remember { mutableStateOf<SmartGoal?>(null) }
 
     val activeHorizon = horizons[selectedHorizonIndex]
     val advancedHierarchyUnlocked =
@@ -74,10 +72,6 @@ fun GoalsScreen(
         }
     }
 
-    val weeklyGoals = remember(state.goals) {
-        state.goals.filter { it.horizon == GoalHorizon.WEEKLY }
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
@@ -86,17 +80,28 @@ fun GoalsScreen(
             contentPadding = PaddingValues(top = 14.dp, bottom = 84.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Header + New SMART Goal Button
+            // 1. Header + New Goal Cascade Button
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = strings.goalHierarchyTitle,
-                        style = MaterialTheme.typography.headlineMedium
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.goalHierarchyTitle,
+                            style = MaterialTheme.typography.headlineMedium
+                        )
+                        Text(
+                            text = if (strings.isBangla) {
+                                "সাপ্তাহিক ট্যাবে অর্জন ইনপুট দিন • বাকি স্তর অটো-হিসাবকৃত"
+                            } else {
+                                "Input progress in Weekly tab • Other horizons auto-update"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ForestEmeraldDark
+                        )
+                    }
                     FilledTonalButton(
                         onClick = { showSmartWizard = true },
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -109,7 +114,7 @@ fun GoalsScreen(
                 }
             }
 
-            // 2. Cascade Stepper Tabs (6-Month | Quarter | Month | Week)
+            // 2. Cascade Tabs (6-Month | Quarter | Month | Week)
             item {
                 SegmentedTabRow(
                     options = horizons.map { h ->
@@ -153,7 +158,6 @@ fun GoalsScreen(
                 }
             }
 
-            // Feature Gate Check for 6-Month / Quarterly Cascade
             if (!advancedHierarchyUnlocked &&
                 (activeHorizon == GoalHorizon.SIX_MONTH || activeHorizon == GoalHorizon.QUARTERLY)
             ) {
@@ -173,9 +177,9 @@ fun GoalsScreen(
                             )
                             Text(
                                 text = if (strings.isBangla) {
-                                    "৬-মাস ও কোয়ার্টার প্ল্যানার বর্তমানে ম্যানেজার কর্তৃক লক করা আছে। মাসিক ও সাপ্তাহিক গোল ব্যবহার করুন।"
+                                    "৬-মাস ও কোয়ার্টার ভিউ বর্তমানে ম্যানেজার কর্তৃক লক করা আছে।"
                                 } else {
-                                    "6-Month & Quarterly hierarchy is currently locked by the Group Manager."
+                                    "6-Month & Quarterly view is locked by the Group Manager."
                                 },
                                 style = MaterialTheme.typography.bodyLarge
                             )
@@ -183,7 +187,6 @@ fun GoalsScreen(
                     }
                 }
             } else {
-                // Goal Cards
                 if (state.hasDefaultGoals) {
                     item {
                         TextButton(
@@ -210,14 +213,20 @@ fun GoalsScreen(
                 }
 
                 items(filteredGoals, key = { it.id }) { goal ->
-                    GoalHierarchyCard(
+                    val goalLogs = if (goal.horizon == GoalHorizon.WEEKLY) {
+                        state.dailyProgressLogs.filter { it.weeklyGoalId == goal.id }
+                    } else {
+                        emptyList()
+                    }
+                    GoalProgressMonitorCard(
                         goal = goal,
-                        childCheckpoints = if (goal.horizon == GoalHorizon.MONTHLY) {
-                            weeklyGoals.filter { it.parentGoalId == goal.id }
+                        dailyLogsForGoal = goalLogs,
+                        onLogWeeklyProgress = if (goal.horizon == GoalHorizon.WEEKLY) {
+                            { activeWeeklyGoalForUpdate = goal }
                         } else {
-                            emptyList()
+                            null
                         },
-                        onIncrementProgress = { onIncrementGoalProgress(goal) },
+                        onDeleteDefaultLog = onDeleteDefaultLog,
                         onDeleteDefault = if (goal.isDefaultSeed) {
                             { onDeleteDefaultGoal(goal.id) }
                         } else {
@@ -231,9 +240,9 @@ fun GoalsScreen(
                         AccountabilityCard {
                             Text(
                                 text = if (strings.isBangla) {
-                                    "এই স্তরে এখনো কোনো SMART Goal যোগ করা হয়নি। '+ নতুন SMART গোল' বাটনে ট্যাপ করুন।"
+                                    "এই স্তরে এখনো কোনো গোল নেই। '+ নতুন SMART গোল' বাটনে ট্যাপ করে ৬ মাস, কোয়ার্টার, মাসিক ও সাপ্তাহিক লক্ষ্য একসাথে সেট করুন।"
                                 } else {
-                                    "No SMART goals added for this horizon yet. Tap '+ New SMART Goal'."
+                                    "No goals yet. Tap '+ New SMART Goal' to set 6-Month, Quarterly, Monthly & Weekly targets together."
                                 },
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -256,12 +265,10 @@ fun GoalsScreen(
     }
 
     if (showSmartWizard) {
-        SmartGoalWizardDialog(
-            defaultHorizon = activeHorizon,
-            existingGoals = state.goals,
+        UnifiedGoalCascadeDialog(
             onDismiss = { showSmartWizard = false },
-            onSave = { title, metric, target, horizon, lp, rank, period, why, parent ->
-                onAddSmartGoal(title, metric, target, horizon, lp, rank, period, why, parent)
+            onSaveCascade = { title, unit, m6, q, m, w, lp, rank ->
+                onAddGoalCascade(title, unit, m6, q, m, w, lp, rank)
                 showSmartWizard = false
             }
         )
@@ -276,9 +283,9 @@ fun GoalsScreen(
             text = {
                 Text(
                     if (strings.isBangla) {
-                        "বাই-ডিফল্ট গোল, অভ্যাস এবং টাস্কগুলো মুছে যাবে। আপনার নিজস্ব সেট করা গোল অক্ষত থাকবে।"
+                        "বাই-ডিফল্ট গোল, রুটিন স্লট, অভ্যাস এবং টাস্কগুলো মুছে যাবে। আপনার নিজস্ব সেট করা ডাটা অক্ষত থাকবে।"
                     } else {
-                        "Default sample goals, habits, and tasks will be deleted. Your own goals stay safe."
+                        "Default sample goals, schedule slots, habits, and tasks will be deleted. Your own items stay safe."
                     }
                 )
             },
@@ -300,20 +307,37 @@ fun GoalsScreen(
             }
         )
     }
+
+    activeWeeklyGoalForUpdate?.let { weeklyGoal ->
+        WeeklyGoalProgressDialog(
+            weeklyGoal = weeklyGoal,
+            onDismiss = { activeWeeklyGoalForUpdate = null },
+            onSave = { units, note ->
+                onLogWeeklyGoalProgress(weeklyGoal, units, note)
+                activeWeeklyGoalForUpdate = null
+            }
+        )
+    }
 }
 
 @Composable
-private fun GoalHierarchyCard(
+private fun GoalProgressMonitorCard(
     goal: SmartGoal,
-    childCheckpoints: List<SmartGoal>,
-    onIncrementProgress: () -> Unit,
+    dailyLogsForGoal: List<DailyProgressLog>,
+    onLogWeeklyProgress: (() -> Unit)? = null,
+    onDeleteDefaultLog: (String) -> Unit,
     onDeleteDefault: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val isPrimary = goal.priorityRank == GoalPriorityRank.PRIMARY_MUST_DO
+    var expandedLogs by remember { mutableStateOf(false) }
 
     AccountabilityCard(
-        modifier = Modifier.clickable { onIncrementProgress() }
+        modifier = if (dailyLogsForGoal.isNotEmpty()) {
+            Modifier.clickable { expandedLogs = !expandedLogs }
+        } else {
+            Modifier
+        }
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -333,7 +357,9 @@ private fun GoalHierarchyCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 StatusPillBadge(
-                    text = "${goal.lifePriority.emoji} ${goal.periodLabel}",
+                    text = "${goal.lifePriority.emoji} ${
+                        if (strings.isBangla) goal.horizon.titleBn else goal.horizon.titleEn
+                    }",
                     tone = PillTone.OUTLINE
                 )
                 if (onDeleteDefault != null) {
@@ -359,83 +385,142 @@ private fun GoalHierarchyCard(
             style = MaterialTheme.typography.titleLarge
         )
 
-        if (!goal.parentGoalTitle.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "↳ ${goal.parentGoalTitle}",
-                style = MaterialTheme.typography.bodyMedium,
-                textDecoration = TextDecoration.Underline
-            )
-        }
-
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // Clear answer to "আমি কতটুকু অর্জন করছি"
+        Surface(
+            color = WarmAlabaster,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            LinearProgressIndicator(
-                progress = { goal.progressPercent / 100f },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(8.dp)
-                    .clip(CircleShape),
-                color = ForestEmerald,
-                trackColor = WarmSurfaceContainer
-            )
-            Text(
-                text = "${goal.progressPercent}%",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (strings.isBangla) {
+                            "অর্জিত হয়েছে: ${formatNum(goal.currentValue)} / ${formatNum(goal.targetValue)} ${goal.unit}"
+                        } else {
+                            "Achieved: ${formatNum(goal.currentValue)} / ${formatNum(goal.targetValue)} ${goal.unit}"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CharcoalInk
+                    )
+                    StatusPillBadge(
+                        text = goal.formattedProgressPercent,
+                        tone = if (goal.progressPercent >= 80) PillTone.EMERALD else PillTone.GOLD
+                    )
+                }
+
+                LinearProgressIndicator(
+                    progress = {
+                        if (goal.targetValue <= 0) 0f
+                        else (goal.currentValue.toFloat() / goal.targetValue.toFloat()).coerceIn(0f, 1f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(9.dp)
+                        .clip(CircleShape),
+                    color = ForestEmerald,
+                    trackColor = WarmSurfaceContainer
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = if (!isPrimary) {
-                "${goal.measurableMetric} • ${strings.protectsPrimaryNote}"
-            } else {
-                goal.measurableMetric
-            },
-            style = MaterialTheme.typography.bodyMedium
-        )
+        Spacer(modifier = Modifier.height(8.dp))
 
-        if (childCheckpoints.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(12.dp))
+        if (onLogWeeklyProgress != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (strings.isBangla) {
+                        "এই সপ্তাহে কতটুকু অর্জন করলেন?"
+                    } else {
+                        "How much did you achieve this week?"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = WarmSlate,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onLogWeeklyProgress,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestEmerald),
+                    shape = CircleShape
+                ) {
+                    Text(
+                        text = if (strings.isBangla) "+ অর্জন ইনপুট দিন" else "+ Log Achieved",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PureCardWhite
+                    )
+                }
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = WarmSlate,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = if (strings.isBangla) {
+                        "শুধুমাত্র দেখার জন্য (সাপ্তাহিক ইনপুট থেকে স্বয়ংক্রিয়ভাবে হিসাবকৃত)"
+                    } else {
+                        "Monitor only (auto-calculated from your Weekly inputs)"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WarmSlate
+                )
+            }
+        }
+
+        if (dailyLogsForGoal.isNotEmpty() && expandedLogs) {
+            Spacer(modifier = Modifier.height(10.dp))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(WarmAlabaster)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ForestEmeraldSoft.copy(alpha = 0.4f))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = strings.weeklyCheckpointsLabel,
-                    style = MaterialTheme.typography.titleSmall
-                )
-                childCheckpoints.forEach { cp ->
-                    val done = cp.progressPercent >= 100
+                dailyLogsForGoal.forEach { log ->
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (done) {
-                                Icons.Outlined.CheckCircle
-                            } else {
-                                Icons.Outlined.RadioButtonUnchecked
-                            },
-                            contentDescription = null,
-                            tint = if (done) ForestEmerald else WarmSlate,
-                            modifier = Modifier.size(18.dp)
-                        )
                         Text(
-                            text = cp.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = CharcoalInk
+                            text = "✓ +${formatNum(log.completedUnits)} ${log.unitLabel} (${log.logDateIso}) ${log.note}".trim(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ForestEmeraldDark,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (log.isDefaultSeed) {
+                            IconButton(
+                                onClick = { onDeleteDefaultLog(log.id) },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Delete default log",
+                                    tint = CrimsonDestructive,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -444,41 +529,38 @@ private fun GoalHierarchyCard(
 }
 
 @Composable
-private fun SmartGoalWizardDialog(
-    defaultHorizon: GoalHorizon,
-    existingGoals: List<SmartGoal>,
+private fun UnifiedGoalCascadeDialog(
     onDismiss: () -> Unit,
-    onSave: (
+    onSaveCascade: (
         title: String,
-        metric: String,
-        targetValue: Int,
-        horizon: GoalHorizon,
+        unit: String,
+        sixMonthTarget: Int,
+        quarterTarget: Int,
+        monthlyTarget: Int,
+        weeklyTarget: Int,
         lifePriority: LifePriority,
-        rank: GoalPriorityRank,
-        periodLabel: String,
-        whyImportant: String,
-        parentGoal: SmartGoal?
+        rank: GoalPriorityRank
     ) -> Unit
 ) {
     val strings = LocalAppStrings.current
     var title by remember { mutableStateOf("") }
-    var metric by remember { mutableStateOf("") }
-    var targetText by remember { mutableStateOf("100") }
-    var whyImportant by remember { mutableStateOf("") }
-    var horizon by remember { mutableStateOf(defaultHorizon) }
+    var selectedUnitPreset by remember { mutableStateOf(GoalUnitPreset.ITEM) }
+
+    // 4 completely independent target state variables!
+    var sixMonthText by remember { mutableStateOf("") }
+    var quarterText by remember { mutableStateOf("") }
+    var monthlyText by remember { mutableStateOf("") }
+    var weeklyText by remember { mutableStateOf("") }
+
     var lifePriority by remember { mutableStateOf(LifePriority.ACADEMIC_SKILL_CAREER) }
     var priorityRank by remember { mutableStateOf(GoalPriorityRank.PRIMARY_MUST_DO) }
-
-    val candidateParents = remember(existingGoals, horizon) {
-        existingGoals.filter { it.horizon.orderIndex < horizon.orderIndex }
-    }
-    val selectedParent = candidateParents.firstOrNull()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (strings.isBangla) "SMART Goal ও আত্ম-জিজ্ঞাসা" else "SMART Goal Builder"
+                if (strings.isBangla) "নতুন গোল ও ৪-স্তরের লক্ষ্য নির্ধারণ"
+                else "New Goal & 4-Horizon Targets"
             )
         },
         text = {
@@ -486,70 +568,102 @@ private fun SmartGoalWizardDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    color = ForestEmeraldSoft,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(
-                        text = if (strings.isBangla) {
-                            "❌ 'পড়াশোনায় ভালো করতে হবে'\n✅ 'আগামী ৬ মাসে সিলেবাস শেষ করে ৫টি Model Test-এ ৮০%+ পাওয়া'"
-                        } else {
-                            "❌ 'Study harder'\n✅ 'Finish 5 Model Tests with ≥80% score in 6 months'"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ForestEmeraldDark,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-
-                OutlinedTextField(
-                    value = whyImportant,
-                    onValueChange = { whyImportant = it },
-                    label = {
-                        Text(
-                            if (strings.isBangla) "কেন এই Goal গুরুত্বপূর্ণ? (Goal Feedback)"
-                            else "Why is this goal truly important?"
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
+                // 1. Shared Title (Same across all horizons)
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
                     label = {
                         Text(
-                            if (strings.isBangla) "Specific Goal শিরোনাম" else "Specific Goal Title"
+                            if (strings.isBangla) "গোলের নাম (উদা: LinkedIn Followers)"
+                            else "Goal Title (e.g. LinkedIn Followers)"
                         )
                     },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = metric,
-                    onValueChange = { metric = it },
-                    label = {
-                        Text(
-                            if (strings.isBangla) "Measurable মাপকাঠি (উদা: ৪টি অধ্যায়)"
-                            else "Measurable Target (e.g. 4 Chapters)"
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = targetText,
-                    onValueChange = { v -> targetText = v.filter { it.isDigit() } },
-                    label = {
-                        Text(if (strings.isBangla) "সংখ্যাগত লক্ষ্য (Target)" else "Numeric Target")
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                // 2. Shared Unit (Same across all horizons)
                 Text(
-                    text = if (strings.isBangla) "Life Priority:" else "Life Priority:",
+                    text = if (strings.isBangla) "পরিমাপের একক (সব স্তরে একই থাকবে):" else "Unit:",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GoalUnitPreset.entries.forEach { preset ->
+                        FilterChip(
+                            selected = selectedUnitPreset == preset,
+                            onClick = { selectedUnitPreset = preset },
+                            label = {
+                                Text(if (strings.isBangla) preset.unitBn else preset.unitEn)
+                            }
+                        )
+                    }
+                }
+
+                // 3. Separate Target Inputs for 6-Month, Quarter, Month, and Week
+                Text(
+                    text = if (strings.isBangla) {
+                        "প্রতিটি সময়ের জন্য আলাদা লক্ষ্য সংখ্যা লিখুন:"
+                    } else {
+                        "Set separate target numbers for each horizon:"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ForestEmeraldDark
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = sixMonthText,
+                        onValueChange = { v -> sixMonthText = v.filter { it.isDigit() } },
+                        label = { Text(if (strings.isBangla) "৬ মাসের লক্ষ্য" else "6-Month") },
+                        placeholder = { Text("10000") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = quarterText,
+                        onValueChange = { v -> quarterText = v.filter { it.isDigit() } },
+                        label = { Text(if (strings.isBangla) "কোয়ার্টার লক্ষ্য" else "Quarter") },
+                        placeholder = { Text("2500") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = monthlyText,
+                        onValueChange = { v -> monthlyText = v.filter { it.isDigit() } },
+                        label = { Text(if (strings.isBangla) "মাসিক লক্ষ্য" else "Monthly") },
+                        placeholder = { Text("800") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = weeklyText,
+                        onValueChange = { v -> weeklyText = v.filter { it.isDigit() } },
+                        label = { Text(if (strings.isBangla) "সাপ্তাহিক লক্ষ্য" else "Weekly") },
+                        placeholder = { Text("200") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // 4. Category & Priority
+                Text(
+                    text = if (strings.isBangla) "জীবনের ক্ষেত্র (Life Priority):" else "Life Priority:",
                     style = MaterialTheme.typography.labelLarge
                 )
                 Row(
@@ -566,7 +680,7 @@ private fun SmartGoalWizardDialog(
                 }
 
                 SegmentedTabRow(
-                    options = listOf("Primary (Must Do)", "Secondary"),
+                    options = listOf("1st Priority (Must)", "2nd Priority"),
                     selectedIndex = if (priorityRank == GoalPriorityRank.PRIMARY_MUST_DO) 0 else 1,
                     onSelect = { idx ->
                         priorityRank = if (idx == 0) {
@@ -579,24 +693,20 @@ private fun SmartGoalWizardDialog(
             }
         },
         confirmButton = {
+            val m6 = sixMonthText.toIntOrNull() ?: 0
+            val q = quarterText.toIntOrNull() ?: 0
+            val m = monthlyText.toIntOrNull() ?: 0
+            val w = weeklyText.toIntOrNull() ?: 0
+            val unitStr = if (strings.isBangla) selectedUnitPreset.unitBn else selectedUnitPreset.unitEn
+
             Button(
-                enabled = title.isNotBlank() && metric.isNotBlank(),
+                enabled = title.isNotBlank() && m6 > 0 && q > 0 && m > 0 && w > 0,
                 colors = ButtonDefaults.buttonColors(containerColor = ForestEmerald),
                 onClick = {
-                    onSave(
-                        title,
-                        metric,
-                        targetText.toIntOrNull() ?: 100,
-                        horizon,
-                        lifePriority,
-                        priorityRank,
-                        if (horizon == GoalHorizon.MONTHLY) "চলতি মাস" else horizon.titleEn,
-                        whyImportant,
-                        selectedParent
-                    )
+                    onSaveCascade(title, unitStr, m6, q, m, w, lifePriority, priorityRank)
                 }
             ) {
-                Text(if (strings.isBangla) "সংরক্ষণ" else "Save Goal")
+                Text(if (strings.isBangla) "সব স্তরে সেভ করুন" else "Save All")
             }
         },
         dismissButton = {
@@ -606,3 +716,86 @@ private fun SmartGoalWizardDialog(
         }
     )
 }
+
+@Composable
+private fun WeeklyGoalProgressDialog(
+    weeklyGoal: SmartGoal,
+    onDismiss: () -> Unit,
+    onSave: (completedUnits: Int, note: String) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var unitsText by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                if (strings.isBangla) "এই সপ্তাহে কতটুকু অর্জন করেছেন?"
+                else "Weekly Progress Input"
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    color = ForestEmeraldSoft,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = weeklyGoal.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = ForestEmeraldDark
+                        )
+                        Text(
+                            text = "বর্তমান অর্জন: ${formatNum(weeklyGoal.currentValue)} / ${formatNum(weeklyGoal.targetValue)} ${weeklyGoal.unit} (${weeklyGoal.formattedProgressPercent})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ForestEmeraldDark
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = unitsText,
+                    onValueChange = { v -> unitsText = v.filter { it.isDigit() } },
+                    label = {
+                        Text(
+                            if (strings.isBangla) "নতুন অর্জিত সংখ্যা (${weeklyGoal.unit})"
+                            else "Newly Achieved (${weeklyGoal.unit})"
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = {
+                        Text(if (strings.isBangla) "সংক্ষিপ্ত নোট (ঐচ্ছিক)" else "Note (Optional)")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            val units = unitsText.toIntOrNull() ?: 0
+            Button(
+                enabled = units > 0,
+                colors = ButtonDefaults.buttonColors(containerColor = ForestEmerald),
+                onClick = { onSave(units, note) }
+            ) {
+                Text(if (strings.isBangla) "সেভ করুন" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (strings.isBangla) "বাতিল" else "Cancel")
+            }
+        }
+    )
+}
+
+private fun formatNum(value: Int): String =
+    NumberFormat.getNumberInstance(Locale.US).format(value)

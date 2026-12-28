@@ -204,6 +204,24 @@ class ValidateGoalAndHabitRulesUseCase {
         return Result.success(Unit)
     }
 
+    fun validateGoalCascade(
+        title: String,
+        sixMonthTarget: Int,
+        quarterTarget: Int,
+        monthlyTarget: Int,
+        weeklyTarget: Int
+    ): Result<Unit> {
+        if (title.isBlank()) {
+            return Result.failure(IllegalArgumentException("গোলের নাম লিখুন"))
+        }
+        if (sixMonthTarget <= 0 || quarterTarget <= 0 || monthlyTarget <= 0 || weeklyTarget <= 0) {
+            return Result.failure(
+                IllegalArgumentException("৬ মাস, কোয়ার্টার, মাসিক এবং সাপ্তাহিক — চারটি লক্ষ্যই ০-এর বেশি হতে হবে")
+            )
+        }
+        return Result.success(Unit)
+    }
+
     fun validateDefaultItemDeletion(isDefaultSeed: Boolean): Result<Unit> =
         if (isDefaultSeed) {
             Result.success(Unit)
@@ -234,5 +252,86 @@ class RotateMonthlyCaptainUseCase {
                 captainMonthKey = nextMonthKey
             )
         )
+    }
+}
+
+class CalculateGoalHierarchyRollupUseCase {
+
+    fun computeRolledUpGoals(
+        goals: List<SmartGoal>,
+        progressLogs: List<DailyProgressLog>
+    ): List<SmartGoal> {
+        if (goals.isEmpty()) return emptyList()
+
+        val sumsByWeeklyGoalId: Map<String, Int> = progressLogs
+            .groupBy { it.weeklyGoalId }
+            .mapValues { (_, logs) -> logs.sumOf { it.completedUnits } }
+
+        val updatedById = LinkedHashMap<String, SmartGoal>(goals.size)
+        goals.forEach { g ->
+            if (g.horizon == GoalHorizon.WEEKLY) {
+                val loggedSum = sumsByWeeklyGoalId[g.id] ?: 0
+                updatedById[g.id] = g.copy(currentValue = loggedSum.coerceIn(0, g.targetValue))
+            } else {
+                updatedById[g.id] = g.copy(currentValue = 0)
+            }
+        }
+
+        // Walk strictly bottom-up: MONTHLY (3) -> QUARTERLY (2) -> SIX_MONTH (1) -> ONE_YEAR (0)
+        val parentHorizonsBottomUp = listOf(
+            GoalHorizon.MONTHLY,
+            GoalHorizon.QUARTERLY,
+            GoalHorizon.SIX_MONTH,
+            GoalHorizon.ONE_YEAR
+        )
+
+        parentHorizonsBottomUp.forEach { horizon ->
+            goals.filter { it.horizon == horizon }.forEach { parent ->
+                val children = updatedById.values.filter { it.parentGoalId == parent.id }
+                val sameAdditiveUnit = children.isNotEmpty() &&
+                    parent.unit != "%" &&
+                    children.all { it.unit.equals(parent.unit, ignoreCase = true) }
+
+                val rolledValue = if (children.isEmpty()) {
+                    0
+                } else if (sameAdditiveUnit || children.sumOf { it.targetValue } == parent.targetValue) {
+                    children.sumOf { it.currentValue }.coerceIn(0, parent.targetValue)
+                } else {
+                    val avgPct = children.sumOf { it.progressPercent } / children.size
+                    ((avgPct.toLong() * parent.targetValue.toLong()) / 100L).toInt()
+                        .coerceIn(0, parent.targetValue)
+                }
+                updatedById[parent.id] = parent.copy(currentValue = rolledValue)
+            }
+        }
+
+        return goals.map { original -> updatedById[original.id] ?: original }
+    }
+
+    fun validateDailyProgressLog(
+        completedUnits: Int,
+        logDateIso: String,
+        todayIso: String
+    ): Result<Unit> {
+        if (completedUnits <= 0) {
+            return Result.failure(IllegalArgumentException("সম্পন্ন কাজের পরিমাণ কমপক্ষে ১ হতে হবে"))
+        }
+        val logDate = runCatching { java.time.LocalDate.parse(logDateIso) }.getOrElse {
+            return Result.failure(IllegalArgumentException("সঠিক তারিখ দিন (YYYY-MM-DD)"))
+        }
+        val today = runCatching { java.time.LocalDate.parse(todayIso) }.getOrElse {
+            return Result.failure(IllegalArgumentException("আজকের তারিখ সঠিক নয়"))
+        }
+
+        if (logDate.isAfter(today)) {
+            return Result.failure(IllegalStateException("ভবিষ্যতের তারিখে অগ্রিম আপডেট দেওয়া যাবে না"))
+        }
+        val daysBetween = java.time.temporal.ChronoUnit.DAYS.between(logDate, today)
+        if (daysBetween > 2) {
+            return Result.failure(
+                IllegalStateException("৪৮ ঘণ্টার বেশি পুরনো তারিখে আপডেট লক হয়ে গেছে (অ্যান্টি-চিটিং সুরক্ষা)")
+            )
+        }
+        return Result.success(Unit)
     }
 }

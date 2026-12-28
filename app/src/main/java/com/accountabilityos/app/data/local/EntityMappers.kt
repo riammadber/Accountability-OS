@@ -238,3 +238,71 @@ internal fun SadaqahDisbursement.toEntity() = SadaqahDisbursementEntity(
     isReceiptVerified = isReceiptVerified,
     creditedAchieversCsv = creditedAchieverNames.joinToString(",")
 )
+
+internal fun WeeklyScheduleSlotEntity.toDomain(): WeeklyScheduleSlot {
+    val parsedDays = daysOfWeekCsv.split(",")
+        .mapNotNull { raw ->
+            RoutineDay.entries.firstOrNull { it.name == raw.trim() }
+        }
+        .toSet()
+        .ifEmpty { setOf(RoutineDay.SATURDAY) }
+
+    return WeeklyScheduleSlot(
+        id = id,
+        userId = userId,
+        groupId = groupId,
+        weeklyGoalId = weeklyGoalId,
+        weeklyGoalTitle = weeklyGoalTitle,
+        title = title,
+        slotType = runCatching { ScheduleSlotType.valueOf(slotType) }
+            .getOrDefault(ScheduleSlotType.FIXED_TIME),
+        timeLabel = timeLabel,
+        daysOfWeek = parsedDays,
+        priorityRank = GoalPriorityRank.valueOf(priorityRank),
+        isDefaultSeed = isDefaultSeed
+    )
+}
+
+internal fun WeeklyScheduleSlot.toEntity() = WeeklyScheduleSlotEntity(
+    id = id,
+    userId = userId,
+    groupId = groupId,
+    weeklyGoalId = weeklyGoalId,
+    weeklyGoalTitle = weeklyGoalTitle,
+    title = title,
+    slotType = slotType.name,
+    timeLabel = timeLabel,
+    daysOfWeekCsv = daysOfWeek.sortedBy { it.orderIndex }.joinToString(",") { it.name },
+    priorityRank = priorityRank.name,
+    isDefaultSeed = isDefaultSeed
+)
+
+internal fun DailyProgressLogEntity.toDomain() = DailyProgressLog(
+    id = id,
+    userId = userId,
+    groupId = groupId,
+    scheduleSlotId = scheduleSlotId,
+    scheduleSlotTitle = scheduleSlotTitle,
+    weeklyGoalId = weeklyGoalId,
+    logDateIso = logDateIso,
+    makeupForDateIso = makeupForDateIso,
+    completedUnits = completedUnits,
+    unitLabel = unitLabel,
+    note = note,
+    isDefaultSeed = isDefaultSeed
+)
+
+internal fun DailyProgressLog.toEntity() = DailyProgressLogEntity(
+    id = id,
+    userId = userId,
+    groupId = groupId,
+    scheduleSlotId = scheduleSlotId,
+    scheduleSlotTitle = scheduleSlotTitle,
+    weeklyGoalId = weeklyGoalId,
+    logDateIso = logDateIso,
+    makeupForDateIso = makeupForDateIso,
+    completedUnits = completedUnits,
+    unitLabel = unitLabel,
+    note = note,
+    isDefaultSeed = isDefaultSeed
+)

@@ -140,3 +140,47 @@ enum class FundDestination(val titleBn: String, val titleEn: String) {
     PERSONAL_FUND("Personal Fund", "Personal Fund"),
     SADAQAH_FUND("সাদাকা ফান্ড", "Sadaqah Fund")
 }
+
+enum class RoutineDay(
+    val orderIndex: Int,
+    val shortBn: String,
+    val shortEn: String,
+    val fullBn: String,
+    val fullEn: String,
+    val isoDayOfWeekValue: Int // java.time.DayOfWeek: MON=1 .. SUN=7
+) {
+    SATURDAY(0, "শনি", "Sat", "শনিবার", "Saturday", 6),
+    SUNDAY(1, "রবি", "Sun", "রবিবার", "Sunday", 7),
+    MONDAY(2, "সোম", "Mon", "সোমবার", "Monday", 1),
+    TUESDAY(3, "মঙ্গল", "Tue", "মঙ্গলবার", "Tuesday", 2),
+    WEDNESDAY(4, "বুধ", "Wed", "বুধবার", "Wednesday", 3),
+    THURSDAY(5, "বৃহঃ", "Thu", "বৃহস্পতিবার", "Thursday", 4),
+    FRIDAY(6, "শুক্র", "Fri", "শুক্রবার", "Friday", 5);
+
+    companion object {
+        fun fromIsoDayOfWeek(isoValue: Int): RoutineDay =
+            entries.firstOrNull { it.isoDayOfWeekValue == isoValue } ?: SATURDAY
+    }
+}
+
+enum class ScheduleSlotType(
+    val titleBn: String,
+    val titleEn: String
+) {
+    FIXED_TIME("নির্দিষ্ট সময়", "Fixed Time"),
+    ANYTIME_FLEXIBLE("যে কোনো সময় (Anytime)", "Anytime / Flexible"),
+    CONDITIONAL_OR_GAP("পরীক্ষা / গ্যাপ মেকআপ", "Conditional / Gap")
+}
+
+enum class GoalUnitPreset(
+    val unitBn: String,
+    val unitEn: String
+) {
+    ITEM("টি", "Items"),
+    SUBSCRIBER_FOLLOWER("ফলোয়ার/সাবস্ক্রাইবার", "Followers"),
+    CHAPTER("চ্যাপ্টার", "Chapters"),
+    HOUR("ঘণ্টা", "Hours"),
+    SESSION("ক্লাস/সেশন", "Sessions"),
+    PROBLEM("প্রবলেম", "Problems"),
+    PAGE("পৃষ্ঠা", "Pages")
+}

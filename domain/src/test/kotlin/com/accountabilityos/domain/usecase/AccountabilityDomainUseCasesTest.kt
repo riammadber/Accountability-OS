@@ -11,6 +11,7 @@ class AccountabilityDomainUseCasesTest {
     private val featureUseCase = EvaluateFeatureAccessUseCase()
     private val validationUseCase = ValidateGoalAndHabitRulesUseCase()
     private val rotateCaptainUseCase = RotateMonthlyCaptainUseCase()
+    private val rollupUseCase = CalculateGoalHierarchyRollupUseCase()
 
     // ========================================================================
     // 1. Financial Pledge & Sadaqah Rules (PDF 1 & PDF 2)
@@ -369,5 +370,85 @@ class AccountabilityDomainUseCasesTest {
         assertEquals(listOf(1_000L, 500L, 1_000L), reboundTo10k.map { it.amountBdt })
         assertEquals(1_500L, summary.personalVaultBalanceBdt)
         assertEquals(1_000L, summary.forfeitedToSadaqahBdt)
+    }
+
+    // ========================================================================
+    // 5. Weekly Schedule Daily Logs -> Locked Bottom-Up Goal Rollup
+    // ========================================================================
+
+    @Test
+    fun `daily coaching chapter logs automatically roll up to Weekly Monthly Quarterly and 6M goals`() {
+        // Hierarchy: 6M (24 chapters) -> Q1 (12 chapters) -> Month 1 (6 chapters) -> Week 1 (3 chapters) & Week 2 (3 chapters)
+        val goals = listOf(
+            SmartGoal("g_6m", "u1", "grp", null, null, GoalHorizon.SIX_MONTH, LifePriority.ACADEMIC_SKILL_CAREER, GoalPriorityRank.PRIMARY_MUST_DO, "6M", "24 Chapters", "24 ch", 24, 99, "চ্যাপ্টার"),
+            SmartGoal("g_q1", "u1", "grp", "g_6m", null, GoalHorizon.QUARTERLY, LifePriority.ACADEMIC_SKILL_CAREER, GoalPriorityRank.PRIMARY_MUST_DO, "Q1", "12 Chapters", "12 ch", 12, 99, "চ্যাপ্টার"),
+            SmartGoal("g_m1", "u1", "grp", "g_q1", null, GoalHorizon.MONTHLY, LifePriority.ACADEMIC_SKILL_CAREER, GoalPriorityRank.PRIMARY_MUST_DO, "Month 1", "6 Chapters", "6 ch", 6, 99, "চ্যাপ্টার"),
+            SmartGoal("g_w1", "u1", "grp", "g_m1", null, GoalHorizon.WEEKLY, LifePriority.ACADEMIC_SKILL_CAREER, GoalPriorityRank.PRIMARY_MUST_DO, "Week 1", "Coaching 3 Chapters", "3 ch", 3, 99, "চ্যাপ্টার"),
+            SmartGoal("g_w2", "u1", "grp", "g_m1", null, GoalHorizon.WEEKLY, LifePriority.ACADEMIC_SKILL_CAREER, GoalPriorityRank.PRIMARY_MUST_DO, "Week 2", "Coaching Next 3 Chapters", "3 ch", 3, 99, "চ্যাপ্টার")
+        )
+
+        // Sat (+1), Mon (+1), Thu Gap-Makeup for Wed (+1) -> Week 1 = 3/3 (100%), Week 2 = 0/3 (0%)
+        val dailyLogs = listOf(
+            DailyProgressLog("l1", "u1", "grp", "s1", "Coaching", "g_w1", "2026-11-21", null, 1, "চ্যাপ্টার", "Ch 1 complete"),
+            DailyProgressLog("l2", "u1", "grp", "s1", "Coaching", "g_w1", "2026-11-23", null, 1, "চ্যাপ্টার", "Ch 2 complete"),
+            DailyProgressLog("l3", "u1", "grp", "s1", "Coaching", "g_w1", "2026-11-26", "2026-11-25", 1, "চ্যাপ্টার", "Ch 3 makeup complete")
+        )
+
+        val rolledUp = rollupUseCase.computeRolledUpGoals(goals, dailyLogs).associateBy { it.id }
+
+        // Notice fake initial currentValue=99 is completely ignored and overwritten from dailyLogs!
+        assertEquals(100, rolledUp.getValue("g_w1").progressPercent)
+        assertEquals(3, rolledUp.getValue("g_w1").currentValue)
+        assertEquals(0, rolledUp.getValue("g_w2").progressPercent)
+        assertEquals(50, rolledUp.getValue("g_m1").progressPercent) // 3 of 6 chapters = 50%
+        assertEquals(25, rolledUp.getValue("g_q1").progressPercent) // 3 of 12 chapters = 25%
+        assertEquals(12, rolledUp.getValue("g_6m").progressPercent) // 3 of 24 chapters = 12%
+    }
+
+    @Test
+    fun `daily progress log allows today and 48h gap makeup but blocks backdating older than 2 days or future dates`() {
+        val today = "2026-11-25"
+
+        assertTrue(rollupUseCase.validateDailyProgressLog(1, "2026-11-25", today).isSuccess)
+        assertTrue(rollupUseCase.validateDailyProgressLog(1, "2026-11-23", today).isSuccess) // 48h makeup OK
+        assertTrue(rollupUseCase.validateDailyProgressLog(1, "2026-11-22", today).isFailure) // 3 days old -> locked!
+        assertTrue(rollupUseCase.validateDailyProgressLog(1, "2026-11-26", today).isFailure) // future -> blocked!
+        assertTrue(rollupUseCase.validateDailyProgressLog(0, "2026-11-25", today).isFailure) // 0 units -> blocked!
+    }
+
+    @Test
+    fun `non-uniform numeric targets like 10000 6M to 1000 Q1 to 300 M1 to 100 W1 sum actual units bottom-up`() {
+        val goals = listOf(
+            SmartGoal("g_6m", "u1", "grp", null, null, GoalHorizon.SIX_MONTH, LifePriority.ACADEMIC_SKILL_CAREER, GoalPriorityRank.PRIMARY_MUST_DO, "6M", "YouTube Subscribers", "10000 টি", 10_000, 0, "টি"),
+            SmartGoal("g_q1", "u1", "grp", "g_6m", null, GoalHorizon.QUARTERLY, LifePriority.ACADEMIC_SKILL_CAREER, GoalPriorityRank.PRIMARY_MUST_DO, "Quarter 1", "YouTube Subscribers Q1", "1000 টি", 1_000, 0, "টি"),
+            SmartGoal("g_m1", "u1", "grp", "g_q1", null, GoalHorizon.MONTHLY, LifePriority.ACADEMIC_SKILL_CAREER, GoalPriorityRank.PRIMARY_MUST_DO, "Month 1", "YouTube Subscribers M1", "300 টি", 300, 0, "টি"),
+            SmartGoal("g_w1", "u1", "grp", "g_m1", null, GoalHorizon.WEEKLY, LifePriority.ACADEMIC_SKILL_CAREER, GoalPriorityRank.PRIMARY_MUST_DO, "Week 1", "YouTube Subscribers W1", "100 টি", 100, 0, "টি")
+        )
+
+        val logs = listOf(
+            DailyProgressLog("l1", "u1", "grp", null, "Weekly Update", "g_w1", "2026-11-25", null, 50, "টি", "Gained 50 subscribers")
+        )
+
+        val rolled = rollupUseCase.computeRolledUpGoals(goals, logs).associateBy { it.id }
+
+        assertEquals(50, rolled.getValue("g_w1").currentValue)
+        assertEquals(50, rolled.getValue("g_w1").progressPercent)
+
+        assertEquals(50, rolled.getValue("g_m1").currentValue)
+        assertEquals(16, rolled.getValue("g_m1").progressPercent) // 50 / 300 = 16%
+
+        assertEquals(50, rolled.getValue("g_q1").currentValue)
+        assertEquals(5, rolled.getValue("g_q1").progressPercent) // 50 / 1000 = 5%
+
+        assertEquals(50, rolled.getValue("g_6m").currentValue)
+        assertEquals(0, rolled.getValue("g_6m").progressPercent) // 50 / 10000 = 0.5% -> 0% integer
+        assertEquals("0.5%", rolled.getValue("g_6m").formattedProgressPercent)
+    }
+
+    @Test
+    fun `goal cascade validation requires non-blank title and positive targets across all 4 horizons`() {
+        assertTrue(validationUseCase.validateGoalCascade("LinkedIn Followers", 10_000, 2_500, 800, 200).isSuccess)
+        assertTrue(validationUseCase.validateGoalCascade("", 10_000, 2_500, 800, 200).isFailure)
+        assertTrue(validationUseCase.validateGoalCascade("LinkedIn Followers", 10_000, 0, 800, 200).isFailure)
     }
 }

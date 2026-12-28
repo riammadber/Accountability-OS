@@ -35,18 +35,43 @@ fun TodayScreen(
     onDeleteDefaultTask: (String) -> Unit,
     onClearAllDefaults: () -> Unit,
     onAddLinkedTask: (title: String, weeklyGoal: SmartGoal, rank: GoalPriorityRank) -> Unit,
+    onAddScheduleSlot: (
+        title: String,
+        slotType: ScheduleSlotType,
+        timeLabel: String,
+        days: Set<RoutineDay>,
+        weeklyGoal: SmartGoal,
+        rank: GoalPriorityRank
+    ) -> Unit,
+    onDeleteDefaultSlot: (String) -> Unit,
+    onLogSlotProgress: (
+        slot: WeeklyScheduleSlot,
+        completedUnits: Int,
+        unitLabel: String,
+        note: String,
+        makeupForDateIso: String?
+    ) -> Unit,
     onToggleMustDoHabitToday: (String) -> Unit,
     onShareTodayUpdate: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    var selectedTopMode by remember { mutableIntStateOf(0) } // 0 = Today Execution, 1 = Weekly Schedule Sheet
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var showClearDefaultsConfirm by remember { mutableStateOf(false) }
+    var activeSlotForLog by remember { mutableStateOf<WeeklyScheduleSlot?>(null) }
 
     val weeklyGoals = remember(state.goals) {
         state.goals.filter { it.horizon == GoalHorizon.WEEKLY }
     }
+    val goalsById = remember(weeklyGoals) { weeklyGoals.associateBy { it.id } }
     val mustDoHabits = remember(state.habits) {
         state.habits.filter { it.tier == HabitTier.FIRST_MUST_DO }
+    }
+    val todayRoutineDay = remember {
+        RoutineDay.fromIsoDayOfWeek(java.time.LocalDate.now().dayOfWeek.value)
+    }
+    val todaysScheduledSlots = remember(state.scheduleSlots, todayRoutineDay) {
+        state.scheduleSlots.filter { todayRoutineDay in it.daysOfWeek }
     }
 
     LazyColumn(
@@ -143,6 +168,62 @@ fun TodayScreen(
                 }
             }
         }
+
+        // 2.5 Mode Switcher: Today's Work vs Full Sat-Fri Routine Sheet
+        item {
+            SegmentedTabRow(
+                options = if (strings.isBangla) {
+                    listOf("আজকের কাজ ও আপডেট", "সাপ্তাহিক রুটিন শীট")
+                } else {
+                    listOf("Today's Execution", "Weekly Schedule")
+                },
+                selectedIndex = selectedTopMode,
+                onSelect = { selectedTopMode = it }
+            )
+        }
+
+        if (selectedTopMode == 1) {
+            item {
+                WeeklyScheduleBoard(
+                    slots = state.scheduleSlots,
+                    weeklyGoals = weeklyGoals,
+                    progressLogs = state.dailyProgressLogs,
+                    onOpenLogDialogForSlot = { slot -> activeSlotForLog = slot },
+                    onAddScheduleSlot = onAddScheduleSlot,
+                    onDeleteDefaultSlot = onDeleteDefaultSlot
+                )
+            }
+        } else {
+            // Today's Scheduled Routine Slots (Auto-pulled for today's day of week)
+            if (todaysScheduledSlots.isNotEmpty()) {
+                item {
+                    Text(
+                        text = if (strings.isBangla) {
+                            "আজকের রুটিন স্লট (${todayRoutineDay.fullBn})"
+                        } else {
+                            "Today's Scheduled Slots (${todayRoutineDay.fullEn})"
+                        },
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                val todayIso = java.time.LocalDate.now().toString()
+                items(todaysScheduledSlots, key = { "today_slot_${it.id}" }) { slot ->
+                    val loggedToday = state.dailyProgressLogs
+                        .filter { it.scheduleSlotId == slot.id && it.logDateIso == todayIso }
+                        .sumOf { it.completedUnits }
+                    ScheduleSlotCard(
+                        slot = slot,
+                        linkedGoal = goalsById[slot.weeklyGoalId],
+                        todayLoggedUnits = loggedToday,
+                        onLogProgress = { activeSlotForLog = slot },
+                        onDeleteDefault = if (slot.isDefaultSeed) {
+                            { onDeleteDefaultSlot(slot.id) }
+                        } else {
+                            null
+                        }
+                    )
+                }
+            }
 
         // 3. Today's Linked To-Dos Section Header
         item {
@@ -341,6 +422,19 @@ fun TodayScreen(
                 onClick = onShareTodayUpdate
             )
         }
+        } // end else (selectedTopMode == 0)
+    }
+
+    activeSlotForLog?.let { slot ->
+        DailyProgressLogDialog(
+            slot = slot,
+            linkedGoal = goalsById[slot.weeklyGoalId],
+            onDismiss = { activeSlotForLog = null },
+            onSaveLog = { units, unitLabel, note, makeupIso ->
+                onLogSlotProgress(slot, units, unitLabel, note, makeupIso)
+                activeSlotForLog = null
+            }
+        )
     }
 
     if (showAddTaskDialog) {

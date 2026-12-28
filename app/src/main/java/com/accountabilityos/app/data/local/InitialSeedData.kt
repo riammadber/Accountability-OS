@@ -148,10 +148,11 @@ internal object InitialSeedData {
                 lifePriority = LifePriority.ACADEMIC_SKILL_CAREER,
                 priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
                 periodLabel = "Week 3",
-                title = "সপ্তাহ ৩: Chapter 2 শেষ করা এবং ৩০টি Practice Problem সমাধান করা",
-                measurableMetric = "৩০টি প্র্যাকটিস প্রবলেম + কোর ইঞ্জিন",
-                targetValue = 30,
-                currentValue = 24
+                title = "সপ্তাহ ৩: কোচিং থেকে ৩টি চ্যাপ্টার সম্পূর্ণ পড়া/পড়ানো শেষ করা",
+                measurableMetric = "৩টি চ্যাপ্টার (শনি, সোম, বুধ কোচিং)",
+                targetValue = 3,
+                currentValue = 2,
+                unit = "চ্যাপ্টার"
             ),
             SmartGoal(
                 id = SeedIds.GOAL_W4,
@@ -518,5 +519,150 @@ internal object InitialSeedData {
                 ).toEntity()
             )
         )
+
+        seedDefaultScheduleAndLogs(dao, todayIso)
+    }
+
+    suspend fun seedDefaultScheduleAndLogs(
+        dao: AccountabilityDao,
+        todayIso: String = LocalDate.now().toString()
+    ) {
+        val slots = listOf(
+            WeeklyScheduleSlot(
+                id = "00000000-0000-4000-8000-000000000801",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                weeklyGoalId = SeedIds.GOAL_W3,
+                weeklyGoalTitle = "Week 3: ৩টি চ্যাপ্টার",
+                title = "Coaching (কোচিং)",
+                slotType = ScheduleSlotType.FIXED_TIME,
+                timeLabel = "8:00 AM - 9:00 AM",
+                daysOfWeek = setOf(RoutineDay.SATURDAY, RoutineDay.MONDAY, RoutineDay.WEDNESDAY),
+                priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
+                isDefaultSeed = true
+            ),
+            WeeklyScheduleSlot(
+                id = "00000000-0000-4000-8000-000000000802",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                weeklyGoalId = SeedIds.GOAL_W3,
+                weeklyGoalTitle = "Week 3: ৩টি চ্যাপ্টার",
+                title = "Tuition - A (সকাল স্লট)",
+                slotType = ScheduleSlotType.ANYTIME_FLEXIBLE,
+                timeLabel = "Anytime (11:00 - 12:00 PM)",
+                daysOfWeek = setOf(RoutineDay.SUNDAY, RoutineDay.TUESDAY, RoutineDay.THURSDAY),
+                priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
+                isDefaultSeed = true
+            ),
+            WeeklyScheduleSlot(
+                id = "00000000-0000-4000-8000-000000000803",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                weeklyGoalId = SeedIds.GOAL_W3,
+                weeklyGoalTitle = "Week 3: ৩টি চ্যাপ্টার",
+                title = "Tuition - A (দুপুর স্লট)",
+                slotType = ScheduleSlotType.FIXED_TIME,
+                timeLabel = "2:00 PM - 3:15 PM",
+                daysOfWeek = setOf(RoutineDay.SATURDAY, RoutineDay.MONDAY, RoutineDay.WEDNESDAY),
+                priorityRank = GoalPriorityRank.SECONDARY_IMPORTANT,
+                isDefaultSeed = true
+            ),
+            WeeklyScheduleSlot(
+                id = "00000000-0000-4000-8000-000000000804",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                weeklyGoalId = SeedIds.GOAL_W3,
+                weeklyGoalTitle = "Week 3: ৩টি চ্যাপ্টার",
+                title = "Tuition - N",
+                slotType = ScheduleSlotType.FIXED_TIME,
+                timeLabel = "2:40 PM - 4:10 PM",
+                daysOfWeek = setOf(RoutineDay.SUNDAY, RoutineDay.TUESDAY, RoutineDay.THURSDAY),
+                priorityRank = GoalPriorityRank.SECONDARY_IMPORTANT,
+                isDefaultSeed = true
+            ),
+            WeeklyScheduleSlot(
+                id = "00000000-0000-4000-8000-000000000805",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                weeklyGoalId = SeedIds.GOAL_W3,
+                weeklyGoalTitle = "Week 3: ৩টি চ্যাপ্টার",
+                title = "Tuition - F",
+                slotType = ScheduleSlotType.FIXED_TIME,
+                timeLabel = "4:45 PM - 5:45 PM",
+                daysOfWeek = setOf(RoutineDay.SATURDAY, RoutineDay.MONDAY, RoutineDay.WEDNESDAY),
+                priorityRank = GoalPriorityRank.SECONDARY_IMPORTANT,
+                isDefaultSeed = true
+            ),
+            WeeklyScheduleSlot(
+                id = "00000000-0000-4000-8000-000000000806",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                weeklyGoalId = SeedIds.GOAL_W3,
+                weeklyGoalTitle = "Week 3: ৩টি চ্যাপ্টার",
+                title = "Coaching Exam / Tuition - F (Gaps মেকআপ)",
+                slotType = ScheduleSlotType.CONDITIONAL_OR_GAP,
+                timeLabel = "9:00-10:00 AM বা Anytime 3-4 PM",
+                daysOfWeek = setOf(RoutineDay.FRIDAY),
+                priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
+                isDefaultSeed = true
+            )
+        )
+        dao.upsertScheduleSlots(slots.map { it.toEntity() })
+
+        val sampleLogs = listOf(
+            DailyProgressLog(
+                id = "00000000-0000-4000-8000-000000000901",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                scheduleSlotId = null,
+                scheduleSlotTitle = "Week 1 সম্পূর্ণ",
+                weeklyGoalId = SeedIds.GOAL_W1,
+                logDateIso = todayIso,
+                completedUnits = 100,
+                unitLabel = "%",
+                note = "আর্কিটেকচার ও স্কিমা সম্পন্ন",
+                isDefaultSeed = true
+            ),
+            DailyProgressLog(
+                id = "00000000-0000-4000-8000-000000000902",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                scheduleSlotId = null,
+                scheduleSlotTitle = "Week 2 সম্পূর্ণ",
+                weeklyGoalId = SeedIds.GOAL_W2,
+                logDateIso = todayIso,
+                completedUnits = 100,
+                unitLabel = "%",
+                note = "ডাটা লেয়ার সম্পন্ন",
+                isDefaultSeed = true
+            ),
+            DailyProgressLog(
+                id = "00000000-0000-4000-8000-000000000903",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                scheduleSlotId = "00000000-0000-4000-8000-000000000801",
+                scheduleSlotTitle = "Coaching (8:00 - 9:00 AM)",
+                weeklyGoalId = SeedIds.GOAL_W3,
+                logDateIso = todayIso,
+                completedUnits = 1,
+                unitLabel = "চ্যাপ্টার",
+                note = "শনিবার: ১ম চ্যাপ্টার কমপ্লিট",
+                isDefaultSeed = true
+            ),
+            DailyProgressLog(
+                id = "00000000-0000-4000-8000-000000000904",
+                userId = SeedIds.USER_TARIQ,
+                groupId = SeedIds.GROUP_BARAKAH,
+                scheduleSlotId = "00000000-0000-4000-8000-000000000801",
+                scheduleSlotTitle = "Coaching (8:00 - 9:00 AM)",
+                weeklyGoalId = SeedIds.GOAL_W3,
+                logDateIso = todayIso,
+                completedUnits = 1,
+                unitLabel = "চ্যাপ্টার",
+                note = "সোমবার: ২য় চ্যাপ্টার কমপ্লিট",
+                isDefaultSeed = true
+            )
+        )
+        dao.upsertProgressLogs(sampleLogs.map { it.toEntity() })
     }
 }

@@ -29,6 +29,8 @@ data class AccountabilityUiState(
         managerUserId = "user_tariq"
     ),
     val goals: List<SmartGoal> = emptyList(),
+    val scheduleSlots: List<WeeklyScheduleSlot> = emptyList(),
+    val dailyProgressLogs: List<DailyProgressLog> = emptyList(),
     val dailyTasks: List<DailyTask> = emptyList(),
     val habits: List<Habit> = emptyList(),
     val weeklySubmissions: List<WeeklySubmission> = emptyList(),
@@ -39,7 +41,8 @@ data class AccountabilityUiState(
     val isLiveSupabaseSync: Boolean = false
 ) {
     val hasDefaultGoals: Boolean get() = goals.any { it.isDefaultSeed }
-    val hasDefaultTasks: Boolean get() = dailyTasks.any { it.isDefaultSeed }
+    val hasDefaultTasks: Boolean get() =
+        dailyTasks.any { it.isDefaultSeed } || scheduleSlots.any { it.isDefaultSeed }
     val hasDefaultHabits: Boolean get() = habits.any { it.isDefaultSeed }
 }
 
@@ -63,12 +66,20 @@ class AccountabilityViewModel(
         CoreBundle(user, group, goals, tasks, habits)
     }
 
+    private val scheduleStream = combine(
+        repository.observeScheduleSlots(),
+        repository.observeDailyProgressLogs()
+    ) { slots, logs ->
+        slots to logs
+    }
+
     val uiState: StateFlow<AccountabilityUiState> = combine(
         coreStream,
+        scheduleStream,
         repository.observeWeeklySubmissions(),
         repository.observeFundEntries(),
         repository.observeSadaqahDisbursements()
-    ) { core, submissions, fundEntries, sadaqahList ->
+    ) { core, (slots, progressLogs), submissions, fundEntries, sadaqahList ->
         val meMember = core.group.members.firstOrNull { it.userId == core.user.id }
             ?: GroupMember(
                 id = "member_tariq",
@@ -95,6 +106,8 @@ class AccountabilityViewModel(
             user = core.user,
             group = core.group,
             goals = core.goals,
+            scheduleSlots = slots,
+            dailyProgressLogs = progressLogs,
             dailyTasks = core.tasks,
             habits = core.habits,
             weeklySubmissions = submissions,
@@ -213,45 +226,210 @@ class AccountabilityViewModel(
         }
     }
 
-    fun addSmartGoal(
+    fun addGoalCascade(
         title: String,
-        measurableMetric: String,
-        targetValue: Int,
-        horizon: GoalHorizon,
+        unit: String,
+        sixMonthTarget: Int,
+        quarterTarget: Int,
+        monthlyTarget: Int,
+        weeklyTarget: Int,
         lifePriority: LifePriority,
-        priorityRank: GoalPriorityRank,
-        periodLabel: String,
-        whyImportant: String,
-        parentGoal: SmartGoal?
+        priorityRank: GoalPriorityRank
     ) {
         viewModelScope.launch {
-            val goal = SmartGoal(
-                id = UUID.randomUUID().toString(),
-                userId = uiState.value.user.id,
-                groupId = uiState.value.group.id,
-                parentGoalId = parentGoal?.id,
-                parentGoalTitle = parentGoal?.title,
-                horizon = horizon,
-                lifePriority = lifePriority,
-                priorityRank = priorityRank,
-                periodLabel = periodLabel.ifBlank { horizon.titleEn },
-                title = title.trim(),
-                measurableMetric = measurableMetric.trim(),
-                targetValue = targetValue,
-                currentValue = 0,
-                reflection = GoalReflection(whyImportant = whyImportant.trim())
+            val cleanTitle = title.trim()
+            val cleanUnit = unit.ifBlank { "টি" }
+            if (cleanTitle.isBlank() ||
+                sixMonthTarget <= 0 ||
+                quarterTarget <= 0 ||
+                monthlyTarget <= 0 ||
+                weeklyTarget <= 0
+            ) {
+                _snackbarEvents.emit("গোলের নাম এবং চারটি স্তরের আলাদা লক্ষ্য সংখ্যা সঠিকভাবে লিখুন")
+                return@launch
+            }
+
+            val userId = uiState.value.user.id
+            val groupId = uiState.value.group.id
+
+            val id6m = UUID.randomUUID().toString()
+            val idQ = UUID.randomUUID().toString()
+            val idM = UUID.randomUUID().toString()
+            val idW = UUID.randomUUID().toString()
+
+            val cascade = listOf(
+                SmartGoal(
+                    id = id6m,
+                    userId = userId,
+                    groupId = groupId,
+                    parentGoalId = null,
+                    horizon = GoalHorizon.SIX_MONTH,
+                    lifePriority = lifePriority,
+                    priorityRank = priorityRank,
+                    periodLabel = "৬ মাস",
+                    title = cleanTitle,
+                    measurableMetric = "$sixMonthTarget $cleanUnit",
+                    targetValue = sixMonthTarget,
+                    currentValue = 0,
+                    unit = cleanUnit
+                ),
+                SmartGoal(
+                    id = idQ,
+                    userId = userId,
+                    groupId = groupId,
+                    parentGoalId = id6m,
+                    horizon = GoalHorizon.QUARTERLY,
+                    lifePriority = lifePriority,
+                    priorityRank = priorityRank,
+                    periodLabel = "কোয়ার্টার ১",
+                    title = cleanTitle,
+                    measurableMetric = "$quarterTarget $cleanUnit",
+                    targetValue = quarterTarget,
+                    currentValue = 0,
+                    unit = cleanUnit
+                ),
+                SmartGoal(
+                    id = idM,
+                    userId = userId,
+                    groupId = groupId,
+                    parentGoalId = idQ,
+                    horizon = GoalHorizon.MONTHLY,
+                    lifePriority = lifePriority,
+                    priorityRank = priorityRank,
+                    periodLabel = "চলতি মাস",
+                    title = cleanTitle,
+                    measurableMetric = "$monthlyTarget $cleanUnit",
+                    targetValue = monthlyTarget,
+                    currentValue = 0,
+                    unit = cleanUnit
+                ),
+                SmartGoal(
+                    id = idW,
+                    userId = userId,
+                    groupId = groupId,
+                    parentGoalId = idM,
+                    horizon = GoalHorizon.WEEKLY,
+                    lifePriority = lifePriority,
+                    priorityRank = priorityRank,
+                    periodLabel = "চলতি সপ্তাহ",
+                    title = cleanTitle,
+                    measurableMetric = "$weeklyTarget $cleanUnit",
+                    targetValue = weeklyTarget,
+                    currentValue = 0,
+                    unit = cleanUnit
+                )
             )
-            repository.createSmartGoal(goal)
-                .onSuccess { _snackbarEvents.emit("নতুন SMART Goal সংরক্ষিত হয়েছে ✓") }
-                .onFailure { _snackbarEvents.emit(it.message ?: "গোল সংরক্ষণ ব্যর্থ") }
+
+            repository.createGoalCascade(cascade)
+                .onSuccess {
+                    _snackbarEvents.emit("৬ মাস, কোয়ার্টার, মাসিক ও সাপ্তাহিক লক্ষ্য একসাথে সেট হয়েছে ✓")
+                }
+                .onFailure {
+                    _snackbarEvents.emit(it.message ?: "গোল সংরক্ষণ ব্যর্থ")
+                }
         }
     }
 
-    fun incrementGoalProgress(goal: SmartGoal) {
+    fun addScheduleSlot(
+        title: String,
+        slotType: ScheduleSlotType,
+        timeLabel: String,
+        days: Set<RoutineDay>,
+        weeklyGoal: SmartGoal,
+        priorityRank: GoalPriorityRank
+    ) {
         viewModelScope.launch {
-            val step = (goal.targetValue / 4).coerceAtLeast(1)
-            val next = if (goal.currentValue >= goal.targetValue) 0 else goal.currentValue + step
-            repository.updateGoalProgress(goal.id, next)
+            val slot = WeeklyScheduleSlot(
+                id = UUID.randomUUID().toString(),
+                userId = uiState.value.user.id,
+                groupId = uiState.value.group.id,
+                weeklyGoalId = weeklyGoal.id,
+                weeklyGoalTitle = "${weeklyGoal.periodLabel}: ${weeklyGoal.title}",
+                title = title.trim(),
+                slotType = slotType,
+                timeLabel = timeLabel.trim(),
+                daysOfWeek = days,
+                priorityRank = priorityRank
+            )
+            repository.createScheduleSlot(slot)
+                .onSuccess { _snackbarEvents.emit("সাপ্তাহিক রুটিন স্লট সংরক্ষিত হয়েছে ✓") }
+                .onFailure { _snackbarEvents.emit(it.message ?: "রুটিন যোগ ব্যর্থ") }
+        }
+    }
+
+    fun deleteDefaultScheduleSlot(slotId: String) {
+        viewModelScope.launch {
+            repository.deleteDefaultScheduleSlot(slotId)
+                .onSuccess { _snackbarEvents.emit("ডিফল্ট রুটিন স্লট মুছে ফেলা হয়েছে ✓") }
+        }
+    }
+
+    fun logDailySlotProgress(
+        slot: WeeklyScheduleSlot,
+        completedUnits: Int,
+        unitLabel: String,
+        note: String,
+        makeupForDateIso: String?
+    ) {
+        viewModelScope.launch {
+            val todayIso = LocalDate.now().toString()
+            val log = DailyProgressLog(
+                id = UUID.randomUUID().toString(),
+                userId = uiState.value.user.id,
+                groupId = uiState.value.group.id,
+                scheduleSlotId = slot.id,
+                scheduleSlotTitle = "${slot.title} (${slot.timeLabel})",
+                weeklyGoalId = slot.weeklyGoalId,
+                logDateIso = todayIso,
+                makeupForDateIso = makeupForDateIso,
+                completedUnits = completedUnits,
+                unitLabel = unitLabel,
+                note = note.trim()
+            )
+            repository.logDailySlotProgress(log, todayIso)
+                .onSuccess {
+                    _snackbarEvents.emit("ডেইলি আপডেট সেভ হয়েছে → উইকলি ও মান্থলি প্রোগ্রেস অটো-আপডেটেড ✓")
+                }
+                .onFailure {
+                    _snackbarEvents.emit(it.message ?: "আপডেট সেভ করা যায়নি")
+                }
+        }
+    }
+
+    fun deleteDefaultProgressLog(logId: String) {
+        viewModelScope.launch {
+            repository.deleteDefaultProgressLog(logId)
+                .onSuccess { _snackbarEvents.emit("ডিফল্ট লগ মুছে ফেলা হয়েছে ✓") }
+        }
+    }
+
+    fun logWeeklyGoalProgress(
+        weeklyGoal: SmartGoal,
+        completedUnits: Int,
+        note: String
+    ) {
+        viewModelScope.launch {
+            val todayIso = LocalDate.now().toString()
+            val log = DailyProgressLog(
+                id = UUID.randomUUID().toString(),
+                userId = uiState.value.user.id,
+                groupId = uiState.value.group.id,
+                scheduleSlotId = null,
+                scheduleSlotTitle = weeklyGoal.periodLabel,
+                weeklyGoalId = weeklyGoal.id,
+                logDateIso = todayIso,
+                makeupForDateIso = null,
+                completedUnits = completedUnits,
+                unitLabel = weeklyGoal.unit,
+                note = note.trim()
+            )
+            repository.logDailySlotProgress(log, todayIso)
+                .onSuccess {
+                    _snackbarEvents.emit("সাপ্তাহিক আপডেট সেভ হয়েছে → মাসিক, কোয়ার্টার ও ৬-মাস অটো-আপডেটেড ✓")
+                }
+                .onFailure {
+                    _snackbarEvents.emit(it.message ?: "আপডেট সেভ করা যায়নি")
+                }
         }
     }
 

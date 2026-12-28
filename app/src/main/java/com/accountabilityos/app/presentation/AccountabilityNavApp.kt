@@ -154,6 +154,9 @@ private fun MainScaffoldShell(
                     onDeleteDefaultTask = viewModel::deleteDefaultDailyTask,
                     onClearAllDefaults = viewModel::clearAllDefaultItems,
                     onAddLinkedTask = viewModel::addLinkedDailyTask,
+                    onAddScheduleSlot = viewModel::addScheduleSlot,
+                    onDeleteDefaultSlot = viewModel::deleteDefaultScheduleSlot,
+                    onLogSlotProgress = viewModel::logDailySlotProgress,
                     onToggleMustDoHabitToday = { habitId ->
                         val todayIdx = (LocalDate.now().dayOfWeek.value + 1) % 7
                         viewModel.toggleHabitDay(habitId, todayIdx)
@@ -165,9 +168,10 @@ private fun MainScaffoldShell(
             composable("goals") {
                 GoalsScreen(
                     state = state,
-                    onAddSmartGoal = viewModel::addSmartGoal,
-                    onIncrementGoalProgress = viewModel::incrementGoalProgress,
+                    onAddGoalCascade = viewModel::addGoalCascade,
+                    onLogWeeklyGoalProgress = viewModel::logWeeklyGoalProgress,
                     onDeleteDefaultGoal = viewModel::deleteDefaultGoal,
+                    onDeleteDefaultLog = viewModel::deleteDefaultProgressLog,
                     onClearAllDefaults = viewModel::clearAllDefaultItems
                 )
             }
