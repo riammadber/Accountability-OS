@@ -260,7 +260,7 @@ fun CircularThresholdGauge(
         else -> CrimsonDestructive
     }
     val tickColor = if (onDarkSurface) Color.White.copy(alpha = 0.65f) else AntiqueGold
-    val centerPctColor = if (onDarkSurface) Color.White else progressColor
+    val centerPctColor = progressColor
     val centerSubColor = if (onDarkSurface) Color.White.copy(alpha = 0.82f) else AntiqueGoldDark
 
     Box(
@@ -324,7 +324,7 @@ fun CircularThresholdGauge(
                 color = centerPctColor
             )
             Text(
-                text = if (isBangla) "${thresholdPercent}% লক্ষ্য" else "${thresholdPercent}% Goal",
+                text = if (isBangla) "১০০% লক্ষ্য" else "100% Goal",
                 style = MaterialTheme.typography.labelSmall,
                 color = centerSubColor
             )
