@@ -42,6 +42,7 @@ fun MemberProgressDetailDialog(
     onDismiss: () -> Unit,
     onDirectDeleteGoal: (String) -> Unit,
     onDirectDeleteHabit: (String) -> Unit,
+    onRefreshMember: () -> Unit = {},
     onRequestGoalRestore: (goalId: String, targetUserId: String, reason: String) -> Unit = { _, _, _ -> },
     onCancelGoalRestore: (requestId: String, goalId: String) -> Unit = { _, _ -> }
 ) {
@@ -168,6 +169,13 @@ fun MemberProgressDetailDialog(
                                     }
                                 }
                             }
+                            IconButton(onClick = onRefreshMember) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = if (isBangla) "রিফ্রেশ" else "Refresh",
+                                    tint = PureCardWhite
+                                )
+                            }
                             IconButton(onClick = onDismiss) {
                                 Icon(
                                     imageVector = Icons.Outlined.Close,
@@ -231,28 +239,37 @@ fun MemberProgressDetailDialog(
                             )
                         }
 
-                        // 3-Tile Breakdown (Overall / Goal 70% / Habit 30%)
+                        // 3-Tile Monthly Report Breakdown (Strictly Current Calendar Month / 100%)
+                        val monthLabel = remember(todayDate, isBangla) {
+                            com.accountabilityos.domain.usecase.GoalTimelineCalculator()
+                                .formatMonthYearLabel(todayDate.toString(), isBangla)
+                        }
+                        Text(
+                            text = if (isBangla) "$monthLabel — মাসিক রিপোর্ট (১০০%-এর মধ্যে)" else "$monthLabel — Monthly Report (of 100%)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PureCardWhite.copy(alpha = 0.85f)
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HeroMetricTile(
                                 modifier = Modifier.weight(1f),
-                                label = if (isBangla) "মোট (সাপ্তাহিক)" else "Overall (Wk)",
-                                value = "${member.weeklyCompletionPercent}%",
-                                subLabel = if (isBangla) "মাস: ${member.currentMonthCompletionPercent}%" else "Mo: ${member.currentMonthCompletionPercent}%",
-                                accentColor = if (member.weeklyCompletionPercent >= 80) HeroRingOnTarget else HeroRingBelowTarget
+                                label = if (isBangla) "মাসিক মোট" else "Monthly Total",
+                                value = "${member.currentMonthCompletionPercent}%",
+                                subLabel = if (isBangla) "সাপ্তাহিক: ${member.weeklyCompletionPercent}%" else "Wk: ${member.weeklyCompletionPercent}%",
+                                accentColor = if (member.currentMonthCompletionPercent >= 80) HeroRingOnTarget else HeroRingBelowTarget
                             )
                             HeroMetricTile(
                                 modifier = Modifier.weight(1f),
-                                label = if (isBangla) "গোল (৭০%)" else "Goal (70%)",
+                                label = if (isBangla) "মাসিক গোল (৭০%)" else "Goal (70%)",
                                 value = "${member.goalCompletionPercent}%",
                                 subLabel = if (isBangla) "${snapshot.goals.size} টি" else "${snapshot.goals.size} items",
                                 accentColor = PureCardWhite
                             )
                             HeroMetricTile(
                                 modifier = Modifier.weight(1f),
-                                label = if (isBangla) "অভ্যাস (৩০%)" else "Habit (30%)",
+                                label = if (isBangla) "মাসিক অভ্যাস (৩০%)" else "Habit (30%)",
                                 value = "${member.habitCompletionPercent}%",
                                 subLabel = if (isBangla) "${snapshot.habits.size} টি" else "${snapshot.habits.size} items",
                                 accentColor = PureCardWhite

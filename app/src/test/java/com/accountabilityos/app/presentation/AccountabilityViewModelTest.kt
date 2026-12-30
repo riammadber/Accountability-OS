@@ -900,8 +900,9 @@ class AccountabilityViewModelTest {
         assertEquals(1, snackbars.size)
 
         // 3. Optional update appears, dismiss hides for current session, next app launch re-prompts!
+        val baseCode = com.accountabilityos.app.BuildConfig.VERSION_CODE
         val optionalRelease = AppReleaseInfo(
-            versionCode = 2,
+            versionCode = baseCode + 1,
             versionName = "1.1.0",
             changelogBn = "বাগ ফিক্স",
             changelogEn = "Bug fixes",
@@ -920,7 +921,7 @@ class AccountabilityViewModelTest {
         assertTrue(viewModel.uiState.value.shouldShowUpdateDialog)
 
         // 4. Mandatory update cannot be dismissed via Later button
-        val mandatoryRelease = optionalRelease.copy(versionCode = 3, isMandatory = true)
+        val mandatoryRelease = optionalRelease.copy(versionCode = baseCode + 2, isMandatory = true)
         fakeRepo.nextAppReleaseResult = Result.success(mandatoryRelease)
         viewModel.checkForAppUpdate(manualTrigger = false)
         assertTrue(viewModel.uiState.value.availableUpdate?.isMandatory == true)
@@ -929,7 +930,7 @@ class AccountabilityViewModelTest {
 
         // 5. Super Admin publishAppRelease validates & saves
         viewModel.publishAppRelease(
-            versionCode = 4,
+            versionCode = baseCode + 3,
             versionName = "1.3.0",
             downloadUrl = "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123456/view",
             changelogBn = "নতুন ফিচার",
@@ -939,7 +940,7 @@ class AccountabilityViewModelTest {
             isMandatory = false,
             minSupportedVersionCode = 1
         )
-        assertEquals(4, fakeRepo.lastPublishedRelease?.versionCode)
+        assertEquals(baseCode + 3, fakeRepo.lastPublishedRelease?.versionCode)
 
         snackJob.cancel()
         collector.cancel()

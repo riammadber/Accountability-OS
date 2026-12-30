@@ -326,10 +326,12 @@ class AccountabilityRepositoryImpl(
         val user = observeCurrentUser().first()
         val effectiveStart = user.effectiveScoringStartDate(today)
         val rolledGoals = observeGoals().first()
+        val allLogs = observeDailyProgressLogs().first()
         val habits = observeHabits().first()
         val todayIso = today.toString()
         val todayTimeLog = observeTimeLogs().first().firstOrNull { it.dateIso == todayIso }
         val flowUseCase = com.accountabilityos.domain.usecase.EvaluateGoalFlowProgressUseCase()
+        val monthlyReportUseCase = com.accountabilityos.domain.usecase.EvaluateMonthlyMemberReportUseCase(flowUseCase)
         val planResolution = com.accountabilityos.domain.usecase.ResolveActiveWeeklyPlanUseCase()
             .resolve(rolledGoals, todayIso)
         val activeWeeklyGoals = planResolution.scoringGoalsForGoalFlow.ifEmpty {
@@ -343,20 +345,18 @@ class AccountabilityRepositoryImpl(
             effectiveStartDate = effectiveStart,
             useMonthlyProratedWindow = false
         )
-        val monthlyGoals = rolledGoals.filter { it.horizon == GoalHorizon.MONTHLY }.ifEmpty { activeWeeklyGoals }
-        val monthlySummary = flowUseCase.evaluate(
-            weeklyOrActiveGoals = monthlyGoals,
+        val monthlySummary = monthlyReportUseCase.evaluate(
+            allGoals = rolledGoals,
+            progressLogs = allLogs,
             habits = habits,
-            todayTimeLog = todayTimeLog,
             today = today,
-            effectiveStartDate = effectiveStart,
-            useMonthlyProratedWindow = true
+            effectiveStartDate = effectiveStart
         )
         return LiveMemberProgressMetrics(
             weeklyOverallPercent = kotlin.math.round(weeklySummary.overallPercent).toInt().coerceIn(0, 100),
             monthlyOverallPercent = kotlin.math.round(monthlySummary.overallPercent).toInt().coerceIn(0, 100),
-            goalCompletionPercent = kotlin.math.round(weeklySummary.goalScore.weightedPercent).toInt().coerceIn(0, 100),
-            habitCompletionPercent = kotlin.math.round(weeklySummary.habitScore.weightedPercent).toInt().coerceIn(0, 100)
+            goalCompletionPercent = kotlin.math.round(monthlySummary.goalScore.weightedPercent).toInt().coerceIn(0, 100),
+            habitCompletionPercent = kotlin.math.round(monthlySummary.habitScore.weightedPercent).toInt().coerceIn(0, 100)
         )
     }
 
@@ -806,6 +806,10 @@ class AccountabilityRepositoryImpl(
         note: String,
         todayIso: String
     ): Result<Boolean> {
+        val windowCheck = com.accountabilityos.domain.usecase.GoalTimelineCalculator()
+            .validateGoalLogDateWindow(targetDateIso = dateIso, todayIso = todayIso)
+        if (windowCheck.isFailure) return Result.failure(windowCheck.exceptionOrNull()!!)
+
         val goalEntity = dao.getGoalById(weeklyGoalId)
             ?: return Result.failure(IllegalArgumentException("সাপ্তাহিক গোল পাওয়া যায়নি"))
         val weeklyGoal = goalEntity.toDomain()
@@ -2768,9 +2772,28 @@ class AccountabilityRepositoryImpl(
                 isIncomeUnlocked -> member.visibleMonthlyIncomeBdt
                 else -> null
             }
+            val today = LocalDate.now()
+            val memberStart = member.programStartDateIso?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                ?.takeIf { !it.isAfter(today) && java.time.YearMonth.from(it) == java.time.YearMonth.from(today) }
+            val liveMonthly = com.accountabilityos.domain.usecase.EvaluateMonthlyMemberReportUseCase()
+                .evaluate(
+                    allGoals = activeGoals,
+                    progressLogs = localLogs,
+                    habits = localHabits,
+                    today = today,
+                    effectiveStartDate = memberStart
+                )
+            val refreshedMember = if (activeGoals.isNotEmpty() || localHabits.isNotEmpty()) {
+                member.copy(
+                    currentMonthCompletionPercent = kotlin.math.round(liveMonthly.overallPercent).toInt().coerceIn(0, 100),
+                    goalCompletionPercent = kotlin.math.round(liveMonthly.goalScore.weightedPercent).toInt().coerceIn(0, 100),
+                    habitCompletionPercent = kotlin.math.round(liveMonthly.habitScore.weightedPercent).toInt().coerceIn(0, 100)
+                )
+            } else member
             return Result.success(
                 MemberInspectionSnapshot(
-                    member = member,
+                    member = refreshedMember,
                     goals = activeGoals,
                     habits = localHabits,
                     isReadOnly = isReadOnlyView,
@@ -2810,10 +2833,30 @@ class AccountabilityRepositoryImpl(
             val archivedGoals = if (canViewHistory) {
                 rolledAll.filter { it.isArchived }.sortedByDescending { it.deletedAtIso.orEmpty() }
             } else emptyList()
+            val domainHabits = rHabits.map { it.toDomainHabit() }
+            val today = LocalDate.now()
+            val memberStart = member.programStartDateIso?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                ?.takeIf { !it.isAfter(today) && java.time.YearMonth.from(it) == java.time.YearMonth.from(today) }
+            val liveMonthly = com.accountabilityos.domain.usecase.EvaluateMonthlyMemberReportUseCase()
+                .evaluate(
+                    allGoals = activeGoals,
+                    progressLogs = domainLogs,
+                    habits = domainHabits,
+                    today = today,
+                    effectiveStartDate = memberStart
+                )
+            val refreshedMember = if (activeGoals.isNotEmpty() || domainHabits.isNotEmpty()) {
+                member.copy(
+                    currentMonthCompletionPercent = kotlin.math.round(liveMonthly.overallPercent).toInt().coerceIn(0, 100),
+                    goalCompletionPercent = kotlin.math.round(liveMonthly.goalScore.weightedPercent).toInt().coerceIn(0, 100),
+                    habitCompletionPercent = kotlin.math.round(liveMonthly.habitScore.weightedPercent).toInt().coerceIn(0, 100)
+                )
+            } else member
             MemberInspectionSnapshot(
-                member = member,
+                member = refreshedMember,
                 goals = activeGoals,
-                habits = rHabits.map { it.toDomainHabit() },
+                habits = domainHabits,
                 isReadOnly = isReadOnlyView,
                 progressLogs = domainLogs,
                 archivedGoals = archivedGoals,

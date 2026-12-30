@@ -2011,6 +2011,27 @@ class AccountabilityViewModel(
         _uiOverlay.update { it.copy(inspectedMemberSnapshot = null, isInspectingMember = false) }
     }
 
+    fun refreshInspectedMember() {
+        val currentMember = _uiOverlay.value.inspectedMemberSnapshot?.member ?: return
+        viewModelScope.launch {
+            _uiOverlay.update { it.copy(isInspectingMember = true) }
+            repository.syncWithCloud()
+            repository.fetchMemberGoalsAndHabitsForManager(currentMember)
+                .onSuccess { snap ->
+                    _uiOverlay.update {
+                        it.copy(
+                            inspectedMemberSnapshot = snap,
+                            isInspectingMember = false
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiOverlay.update { it.copy(isInspectingMember = false) }
+                    _snackbarEvents.emit(friendlyError(err, "তথ্য রিফ্রেশ করা যায়নি"))
+                }
+        }
+    }
+
     fun loadSuperAdminGroups() {
         viewModelScope.launch {
             repository.syncWithCloud()

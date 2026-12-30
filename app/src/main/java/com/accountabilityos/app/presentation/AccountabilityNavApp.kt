@@ -388,6 +388,7 @@ private fun MainScaffoldShell(
             onDismiss = viewModel::dismissMemberInspection,
             onDirectDeleteGoal = viewModel::managerDirectDeleteGoal,
             onDirectDeleteHabit = viewModel::managerDirectDeleteHabit,
+            onRefreshMember = viewModel::refreshInspectedMember,
             onRequestGoalRestore = viewModel::requestGoalRestore,
             onCancelGoalRestore = viewModel::cancelGoalRestoreRequest
         )

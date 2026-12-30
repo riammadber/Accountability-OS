@@ -63,11 +63,12 @@ data class SelectedDayForGoal(
 
 data class WeeklyGoalDayState(
     val weekTimeline: ActiveWeekTimeline,
+    val displayDays: List<WeekDaySlot>,
     val unitsByDateInActiveWeek: Map<String, Double>,
     val directUnitsByDateInActiveWeek: Map<String, Double>
 ) {
     fun todaySlot(): WeekDaySlot =
-        weekTimeline.days.firstOrNull { it.isToday } ?: weekTimeline.days.first()
+        displayDays.firstOrNull { it.isToday } ?: displayDays.last()
 
     fun loggedTotalFor(dateIso: String): Double =
         unitsByDateInActiveWeek[dateIso] ?: 0.0
@@ -105,8 +106,11 @@ fun rememberWeeklyGoalDayState(
             fallbackPeriodLabel = goal.periodLabel
         )
     }
-    val activeWeekDates = remember(weekTimeline) {
-        weekTimeline.days.map { it.dateIso }.toSet()
+    val displayDays = remember(todayIso) {
+        calculator.buildGoalSevenDayInputSlots(todayIso)
+    }
+    val activeWeekDates = remember(displayDays) {
+        displayDays.map { it.dateIso }.toSet()
     }
     val unitsByDate = remember(logsForWeeklyGoal, activeWeekDates) {
         logsForWeeklyGoal
@@ -116,6 +120,7 @@ fun rememberWeeklyGoalDayState(
     }
     return WeeklyGoalDayState(
         weekTimeline = weekTimeline,
+        displayDays = displayDays,
         unitsByDateInActiveWeek = unitsByDate,
         directUnitsByDateInActiveWeek = unitsByDate
     )
@@ -125,16 +130,18 @@ fun rememberWeeklyGoalDayState(
 fun CompactWeeklySevenDayBar(
     timeline: ActiveWeekTimeline,
     unitsByDateIso: Map<String, Double>,
-    onSelectDay: (WeekDaySlot) -> Unit
+    onSelectDay: (WeekDaySlot) -> Unit,
+    daysOverride: List<WeekDaySlot>? = null
 ) {
     val strings = LocalAppStrings.current
+    val effectiveDays = daysOverride ?: timeline.days
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        timeline.days.forEach { slot ->
+        effectiveDays.forEach { slot ->
             val logged = unitsByDateIso[slot.dateIso] ?: 0.0
             val hasLogged = DecimalInputHelper.toScaled100(logged) > 0L
 
@@ -2317,11 +2324,26 @@ fun MonthlyBufferCatchUpCard(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+        val rollingSevenDays = remember(item.timeline) {
+            val todayIso = item.timeline.days.firstOrNull { it.isToday }?.dateIso
+                ?: item.timeline.weekEndIso
+            calc.buildGoalSevenDayInputSlots(todayIso)
+        }
+        val rollingDateSet = remember(rollingSevenDays) {
+            rollingSevenDays.map { it.dateIso }.toSet()
+        }
+        val rollingUnitsByDate = remember(directLogsForMonthlyGoal, rollingDateSet) {
+            directLogsForMonthlyGoal
+                .filter { (it.makeupForDateIso ?: it.logDateIso) in rollingDateSet }
+                .groupBy { it.makeupForDateIso ?: it.logDateIso }
+                .mapValues { (_, list) -> list.sumOf { it.completedUnits } }
+        }
         CompactWeeklySevenDayBar(
             timeline = item.timeline,
-            unitsByDateIso = bufferUnitsByDate,
+            daysOverride = rollingSevenDays,
+            unitsByDateIso = rollingUnitsByDate,
             onSelectDay = { slot ->
-                val existingOnDay = bufferUnitsByDate[slot.dateIso] ?: 0.0
+                val existingOnDay = rollingUnitsByDate[slot.dateIso] ?: 0.0
                 val otherInMonth = DecimalInputHelper.roundTo2((goal.currentValue - existingOnDay).coerceAtLeast(0.0))
                 onSelectBufferDay(
                     SelectedDayForGoal(

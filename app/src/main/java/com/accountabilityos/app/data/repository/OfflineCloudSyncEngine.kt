@@ -1083,7 +1083,7 @@ internal class OfflineCloudSyncEngine(
             msg.contains("not currently an active manager") ||
             msg.contains("only manager") ||
             msg.contains("cannot detach") ||
-            msg.contains("pgrst") ||
+            msg.contains("pgrst116") ||
             msg.contains("permission denied")
     }
 }

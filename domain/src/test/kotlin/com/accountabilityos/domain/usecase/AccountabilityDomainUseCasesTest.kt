@@ -2107,4 +2107,119 @@ class AccountabilityDomainUseCasesTest {
         assertTrue(archivedGoal.isArchived)
         assertEquals("Replaced", archivedGoal.deleteReason)
     }
+
+    @Test
+    fun `monthly member report isolates calendar month cleanly and resets fresh on next month`() {
+        val monthlyReport = EvaluateMonthlyMemberReportUseCase()
+        val decWeekGoal = SmartGoal(
+            id = "wg_dec",
+            userId = "u1",
+            groupId = "g1",
+            parentGoalId = null,
+            horizon = GoalHorizon.WEEKLY,
+            lifePriority = LifePriority.SPIRITUAL,
+            priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
+            periodLabel = "W1",
+            title = "Dec 1-Week Goal",
+            measurableMetric = "10 পৃষ্ঠা",
+            targetValue = 10.0,
+            currentValue = 0.0,
+            unit = "পৃষ্ঠা",
+            startDateIso = "2026-12-01",
+            dueDateIso = "2026-12-07"
+        )
+        val decLogs = listOf(
+            DailyProgressLog(
+                id = "l1",
+                userId = "u1",
+                groupId = "g1",
+                scheduleSlotId = null,
+                scheduleSlotTitle = "",
+                weeklyGoalId = "wg_dec",
+                logDateIso = "2026-12-04",
+                makeupForDateIso = null,
+                completedUnits = 8.0,
+                unitLabel = "পৃষ্ঠা"
+            )
+        )
+        val habit = Habit(
+            id = "h1",
+            userId = "u1",
+            groupId = "g1",
+            lifePriority = LifePriority.SPIRITUAL,
+            tier = HabitTier.FIRST_MUST_DO,
+            title = "Daily Dhikr",
+            targetDaysPerWeek = 7,
+            completedDaysThisWeek = List(7) { false },
+            completedDates = (1..30).map { java.time.LocalDate.of(2026, 12, it).toString() }.toSet()
+        )
+
+        // On Dec 30: Dec 1-week goal (80%) + Dec habits (100%) -> 80*0.7 + 100*0.3 = 86%
+        val decSummary = monthlyReport.evaluate(
+            allGoals = listOf(decWeekGoal),
+            progressLogs = decLogs,
+            habits = listOf(habit),
+            today = java.time.LocalDate.of(2026, 12, 30)
+        )
+        assertEquals(80.0, decSummary.goalScore.weightedPercent, 0.1)
+        assertEquals(100.0, decSummary.habitScore.weightedPercent, 0.1)
+        assertEquals(86.0, decSummary.overallPercent, 0.1)
+
+        // On Jan 1: Dec 1-week goal & Dec habit logs have ZERO effect -> fresh 0%!
+        val janSummary = monthlyReport.evaluate(
+            allGoals = listOf(decWeekGoal),
+            progressLogs = decLogs,
+            habits = listOf(habit),
+            today = java.time.LocalDate.of(2027, 1, 1)
+        )
+        assertEquals(0.0, janSummary.goalScore.weightedPercent, 0.1)
+        assertEquals(0.0, janSummary.habitScore.weightedPercent, 0.1)
+        assertEquals(0.0, janSummary.overallPercent, 0.1)
+
+        // Cascade monthly goal started Dec 12 -> Jan 1 counts ONLY Jan logs (0% until logged in Jan)
+        val cascadeMonth = SmartGoal(
+            id = "mg_casc",
+            userId = "u1",
+            groupId = "g1",
+            parentGoalId = "qg_1",
+            horizon = GoalHorizon.MONTHLY,
+            lifePriority = LifePriority.SELF_GROWTH,
+            priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
+            periodLabel = "M1",
+            title = "Read 40 Pages",
+            measurableMetric = "40 পৃষ্ঠা",
+            targetValue = 40.0,
+            currentValue = 0.0,
+            unit = "পৃষ্ঠা",
+            startDateIso = "2026-12-12",
+            dueDateIso = "2027-01-11"
+        )
+        val cascadeLogs = listOf(
+            DailyProgressLog("ldec", "u1", "g1", null, "", "mg_casc", "2026-12-20", null, 20.0, "পৃষ্ঠা"),
+            DailyProgressLog("ljan", "u1", "g1", null, "", "mg_casc", "2027-01-02", null, 10.0, "পৃষ্ঠা")
+        )
+        val janCascadeSummary = monthlyReport.evaluate(
+            allGoals = listOf(cascadeMonth),
+            progressLogs = cascadeLogs,
+            habits = emptyList(),
+            today = java.time.LocalDate.of(2027, 1, 3)
+        )
+        assertEquals(25.0, janCascadeSummary.goalScore.weightedPercent, 0.1)
+    }
+
+    @Test
+    fun `goal seven day input bar always shows 7 days ending today and blocks future or older than 6 days`() {
+        val calc = GoalTimelineCalculator()
+        val slotsDec30 = calc.buildGoalSevenDayInputSlots("2026-12-30")
+        assertEquals(7, slotsDec30.size)
+        assertEquals("2026-12-24", slotsDec30.first().dateIso)
+        assertEquals("2026-12-30", slotsDec30.last().dateIso)
+        assertTrue(slotsDec30.last().isToday)
+        assertFalse(slotsDec30.any { it.dateIso > "2026-12-30" })
+
+        assertTrue(calc.validateGoalLogDateWindow("2026-12-30", "2026-12-30").isSuccess)
+        assertTrue(calc.validateGoalLogDateWindow("2026-12-24", "2026-12-30").isSuccess)
+        assertTrue(calc.validateGoalLogDateWindow("2026-12-31", "2026-12-30").isFailure)
+        assertTrue(calc.validateGoalLogDateWindow("2026-12-23", "2026-12-30").isFailure)
+    }
 }

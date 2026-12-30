@@ -301,6 +301,59 @@ class GoalTimelineCalculator {
         return !target.isBefore(start) && !target.isAfter(due)
     }
 
+    /**
+     * Always returns a 7-day rolling input bar ending on [todayIso]:
+     * [today - 6 days, ..., yesterday, today] — total 7 days, ZERO future dates.
+     * Used by Goals so users can review/fill the entire past week in one sitting even during
+     * end-of-month days (29th–31st), while Habits remain on their 2-day rule.
+     */
+    fun buildGoalSevenDayInputSlots(
+        todayIso: String = LocalDate.now().toString()
+    ): List<WeekDaySlot> {
+        val today = parseOrToday(todayIso)
+        return (6 downTo 0).mapIndexed { idx, daysAgo ->
+            val slotDate = today.minusDays(daysAgo.toLong())
+            val (shortBn, fullBn, shortEn) = mapWeekdayNames(slotDate.dayOfWeek)
+            WeekDaySlot(
+                dayNumberInWeek = idx + 1,
+                dateIso = slotDate.toString(),
+                shortDayBn = shortBn,
+                fullDayBn = fullBn,
+                shortDayEn = shortEn,
+                dayOfMonthBn = toBanglaDigits(slotDate.dayOfMonth),
+                dayOfMonthEn = slotDate.dayOfMonth.toString(),
+                isToday = slotDate == today,
+                isBufferDay = slotDate.dayOfMonth >= 29
+            )
+        }
+    }
+
+    /**
+     * Enforces the Goal daily input window: allows [today - 6 days .. today] (7 days inclusive)
+     * and strictly blocks future dates or dates older than 6 days ago.
+     */
+    fun validateGoalLogDateWindow(
+        targetDateIso: String,
+        todayIso: String = LocalDate.now().toString()
+    ): Result<Unit> {
+        val target = runCatching { LocalDate.parse(targetDateIso) }.getOrElse {
+            return Result.failure(IllegalArgumentException("সঠিক তারিখ দিন (YYYY-MM-DD)"))
+        }
+        val today = parseOrToday(todayIso)
+        if (target.isAfter(today)) {
+            return Result.failure(
+                IllegalStateException("⏳ সামনের (ভবিষ্যতের) তারিখে গোলের ইনপুট দেওয়া যাবে না।")
+            )
+        }
+        val daysAgo = ChronoUnit.DAYS.between(target, today)
+        if (daysAgo > 6L) {
+            return Result.failure(
+                IllegalStateException("🔒 গোলের ক্ষেত্রে আজকে সহ পিছনের সর্বোচ্চ ৬ দিন (মোট ৭ দিন) ইনপুট বা সংশোধন করা যাবে।")
+            )
+        }
+        return Result.success(Unit)
+    }
+
     fun isFutureGoal(
         goalStartIso: String,
         todayIso: String = LocalDate.now().toString()

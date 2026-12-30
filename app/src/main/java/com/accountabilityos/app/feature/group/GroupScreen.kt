@@ -411,17 +411,17 @@ fun GroupScreen(
                                 ) {
                                     StatusPillBadge(
                                         text = if (strings.isBangla) {
-                                            "🎯 গোল (৭০%): ${member.goalCompletionPercent}%"
+                                            "🎯 মাসিক গোল: ${member.goalCompletionPercent}%"
                                         } else {
-                                            "🎯 Goal (70%): ${member.goalCompletionPercent}%"
+                                            "🎯 Monthly Goal: ${member.goalCompletionPercent}%"
                                         },
                                         tone = if (member.goalCompletionPercent >= 80) PillTone.EMERALD else PillTone.SLATE
                                     )
                                     StatusPillBadge(
                                         text = if (strings.isBangla) {
-                                            "🔁 অভ্যাস (৩০%): ${member.habitCompletionPercent}%"
+                                            "🔁 মাসিক অভ্যাস: ${member.habitCompletionPercent}%"
                                         } else {
-                                            "🔁 Habit (30%): ${member.habitCompletionPercent}%"
+                                            "🔁 Monthly Habit: ${member.habitCompletionPercent}%"
                                         },
                                         tone = if (member.habitCompletionPercent >= 80) PillTone.EMERALD else PillTone.SLATE
                                     )

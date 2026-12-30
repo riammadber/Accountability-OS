@@ -264,3 +264,127 @@ class EvaluateGoalFlowProgressUseCase {
         } / habits.size.toDouble()
     }
 }
+
+/**
+ * Strict Calendar-Month Member Report (100% scale: Goal 70% + Habit 30%).
+ * - Every initiative active within the current calendar month (1st..last day of [today]'s month)
+ *   — whether part of a 6-month/3-month/1-month cascade OR a standalone 1-week goal — is scored
+ *   strictly using logs inside that calendar month.
+ * - On the 1st of the next month (e.g., Dec 31 -> Jan 1), previous month's standalone weekly goals
+ *   and logs drop out completely so every new month starts fresh at 0%.
+ */
+class EvaluateMonthlyMemberReportUseCase(
+    private val flowUseCase: EvaluateGoalFlowProgressUseCase = EvaluateGoalFlowProgressUseCase(),
+    private val timelineCalculator: GoalTimelineCalculator = GoalTimelineCalculator()
+) {
+    fun evaluate(
+        allGoals: List<SmartGoal>,
+        progressLogs: List<DailyProgressLog>,
+        habits: List<Habit>,
+        today: java.time.LocalDate = java.time.LocalDate.now(),
+        effectiveStartDate: java.time.LocalDate? = null
+    ): GoalFlowProgressSummary {
+        val monthFirst = today.withDayOfMonth(1)
+        val monthLast = java.time.YearMonth.from(today).atEndOfMonth()
+
+        val activeGoals = allGoals.filter { !it.isArchived }
+        val activeById = activeGoals.associateBy { it.id }
+        val parentIdsWithActiveChildren = activeGoals.mapNotNull { it.parentGoalId }.toSet()
+        val logsInMonthByGoalId = progressLogs
+            .filter { log ->
+                val d = parseIso(log.makeupForDateIso ?: log.logDateIso)
+                d != null && !d.isBefore(monthFirst) && !d.isAfter(monthLast)
+            }
+            .groupBy { it.weeklyGoalId }
+
+        fun overlapsCurrentMonth(goal: SmartGoal): Boolean {
+            val start = parseIso(goal.startDateIso)
+            val due = parseIso(goal.dueDateIso)
+            if (start == null && due == null) return true
+            if (start != null && start.isAfter(monthLast)) return false
+            if (due != null && due.isBefore(monthFirst)) return false
+            return true
+        }
+
+        fun collectDescendantWeeklyGoals(rootId: String): List<SmartGoal> {
+            val result = mutableListOf<SmartGoal>()
+            val visited = HashSet<String>()
+            fun walk(id: String) {
+                activeGoals.filter { it.parentGoalId == id }.forEach { child ->
+                    if (visited.add(child.id)) {
+                        if (child.horizon == GoalHorizon.WEEKLY) result.add(child)
+                        walk(child.id)
+                    }
+                }
+            }
+            walk(rootId)
+            return result
+        }
+
+        fun sumCappedLogsForGoal(goal: SmartGoal, logs: List<DailyProgressLog>): Double {
+            if (logs.isEmpty()) return 0.0
+            return logs.groupBy { log ->
+                val d = parseIso(log.makeupForDateIso ?: log.logDateIso) ?: monthFirst
+                timelineCalculator.calendarBucketKey(d)
+            }.values.sumOf { bucketLogs ->
+                DecimalInputHelper.roundTo2(bucketLogs.sumOf { it.completedUnits })
+                    .coerceIn(0.0, goal.targetValue)
+            }
+        }
+
+        val monthlyScopedGoals = mutableListOf<SmartGoal>()
+
+        // 1. MONTHLY goals (from 6M/3M/1M cascades or standalone monthly) overlapping this calendar month
+        val activeMonthlies = activeGoals.filter { it.horizon == GoalHorizon.MONTHLY && overlapsCurrentMonth(it) }
+        val activeMonthlyIds = activeMonthlies.map { it.id }.toSet()
+        activeMonthlies.forEach { mGoal ->
+            val descendantWeeklies = collectDescendantWeeklyGoals(mGoal.id)
+            val weekliesSum = descendantWeeklies.sumOf { wg ->
+                sumCappedLogsForGoal(wg, logsInMonthByGoalId[wg.id].orEmpty())
+            }
+            val directMonthLogsSum = logsInMonthByGoalId[mGoal.id].orEmpty().sumOf { it.completedUnits }
+            val monthUnits = DecimalInputHelper.roundTo2(weekliesSum + directMonthLogsSum)
+                .coerceIn(0.0, mGoal.targetValue)
+            monthlyScopedGoals.add(mGoal.copy(currentValue = monthUnits))
+        }
+
+        // 2. Standalone WEEKLY goals overlapping this calendar month (NOT already rolled up into an active Monthly)
+        activeGoals
+            .filter { g ->
+                g.horizon == GoalHorizon.WEEKLY &&
+                    (g.parentGoalId == null || g.parentGoalId !in activeMonthlyIds) &&
+                    overlapsCurrentMonth(g)
+            }
+            .forEach { wGoal ->
+                val weekUnits = sumCappedLogsForGoal(wGoal, logsInMonthByGoalId[wGoal.id].orEmpty())
+                    .coerceIn(0.0, wGoal.targetValue)
+                monthlyScopedGoals.add(wGoal.copy(currentValue = weekUnits))
+            }
+
+        // 3. Standalone QUARTERLY goals (no children) overlapping this calendar month
+        activeGoals
+            .filter { g ->
+                g.horizon == GoalHorizon.QUARTERLY &&
+                    g.id !in parentIdsWithActiveChildren &&
+                    overlapsCurrentMonth(g)
+            }
+            .forEach { qGoal ->
+                val monthlyTargetShare = DecimalInputHelper.roundTo2((qGoal.targetValue / 3.0).coerceAtLeast(0.01))
+                val qLogsSum = logsInMonthByGoalId[qGoal.id].orEmpty().sumOf { it.completedUnits }
+                val capped = DecimalInputHelper.roundTo2(qLogsSum).coerceIn(0.0, monthlyTargetShare)
+                monthlyScopedGoals.add(qGoal.copy(targetValue = monthlyTargetShare, currentValue = capped))
+            }
+
+        return flowUseCase.evaluate(
+            weeklyOrActiveGoals = monthlyScopedGoals,
+            habits = habits,
+            todayTimeLog = null,
+            today = today,
+            effectiveStartDate = effectiveStartDate,
+            useMonthlyProratedWindow = true
+        )
+    }
+
+    private fun parseIso(raw: String?): java.time.LocalDate? =
+        raw?.takeIf { it.isNotBlank() }?.let { runCatching { java.time.LocalDate.parse(it.trim()) }.getOrNull() }
+}

@@ -107,6 +107,26 @@ data class RemoteGroupMemberDto(
 )
 
 @Serializable
+private data class RemoteGoalLegacyDto(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("group_id") val groupId: String? = null,
+    @SerialName("parent_goal_id") val parentGoalId: String? = null,
+    val horizon: String,
+    @SerialName("life_priority") val lifePriority: String,
+    @SerialName("priority_rank") val priorityRank: String,
+    @SerialName("period_label") val periodLabel: String,
+    val title: String,
+    @SerialName("reflection_why_important") val whyImportant: String = "",
+    @SerialName("measurable_metric") val measurableMetric: String = "",
+    @SerialName("target_value") val targetValue: Double,
+    @SerialName("current_value") val currentValue: Double = 0.0,
+    val unit: String = "%",
+    @SerialName("start_date") val startDate: String = "",
+    @SerialName("due_date") val dueDate: String? = null
+)
+
+@Serializable
 data class RemoteGoalDto(
     val id: String,
     @SerialName("user_id") val userId: String,
@@ -1045,15 +1065,63 @@ class SupabaseSyncService {
         deleteReason = deleteReason
     )
 
+    private fun SmartGoal.toRemoteGoalLegacyDto(): RemoteGoalLegacyDto = RemoteGoalLegacyDto(
+        id = id,
+        userId = userId,
+        groupId = groupId?.takeIf { it.isNotBlank() && isValidUuid(it) },
+        parentGoalId = parentGoalId?.takeIf { it.isNotBlank() },
+        horizon = horizon.name,
+        lifePriority = lifePriority.name,
+        priorityRank = priorityRank.name,
+        periodLabel = periodLabel,
+        title = title,
+        whyImportant = reflection.whyImportant,
+        measurableMetric = measurableMetric,
+        targetValue = targetValue,
+        currentValue = currentValue,
+        unit = unit,
+        startDate = startDateIso.ifBlank { java.time.LocalDate.now().toString() },
+        dueDate = dueDateIso.takeIf { it.isNotBlank() }
+    )
+
+    private fun isMissingArchiveColumnsError(err: Throwable?): Boolean {
+        val msg = err?.message.orEmpty()
+        return msg.contains("PGRST204", ignoreCase = true) ||
+            msg.contains("deleted_at", ignoreCase = true) ||
+            msg.contains("deleted_by", ignoreCase = true) ||
+            msg.contains("delete_reason", ignoreCase = true) ||
+            (msg.contains("column", ignoreCase = true) && msg.contains("does not exist", ignoreCase = true))
+    }
+
     suspend fun upsertGoal(goal: SmartGoal): Result<Unit> = suspendSafeCatching {
         val activeClient = client ?: return Result.success(Unit)
-        activeClient.from("goals").upsert(goal.toRemoteGoalDto())
+        val primary = suspendSafeCatching {
+            activeClient.from("goals").upsert(goal.toRemoteGoalDto())
+        }
+        if (primary.isFailure) {
+            val err = primary.exceptionOrNull()
+            if (isMissingArchiveColumnsError(err)) {
+                activeClient.from("goals").upsert(goal.toRemoteGoalLegacyDto())
+            } else {
+                throw err!!
+            }
+        }
     }
 
     suspend fun upsertGoalsBatch(goals: List<SmartGoal>): Result<Unit> = suspendSafeCatching {
         val activeClient = client ?: return Result.success(Unit)
         if (goals.isEmpty()) return Result.success(Unit)
-        activeClient.from("goals").upsert(goals.map { it.toRemoteGoalDto() })
+        val primary = suspendSafeCatching {
+            activeClient.from("goals").upsert(goals.map { it.toRemoteGoalDto() })
+        }
+        if (primary.isFailure) {
+            val err = primary.exceptionOrNull()
+            if (isMissingArchiveColumnsError(err)) {
+                activeClient.from("goals").upsert(goals.map { it.toRemoteGoalLegacyDto() })
+            } else {
+                throw err!!
+            }
+        }
     }
 
     suspend fun deleteGoal(goalId: String): Result<Unit> = suspendSafeCatching {

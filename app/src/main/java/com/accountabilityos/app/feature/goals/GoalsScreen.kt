@@ -1084,6 +1084,7 @@ private fun CompactGoalMonitorCard(
             Spacer(modifier = Modifier.height(8.dp))
             CompactWeeklySevenDayBar(
                 timeline = weeklyDayState.weekTimeline,
+                daysOverride = weeklyDayState.displayDays,
                 unitsByDateIso = weeklyDayState.unitsByDateInActiveWeek,
                 onSelectDay = { slot ->
                     onSelectDaySlot(

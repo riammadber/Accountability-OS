@@ -1523,6 +1523,7 @@ private fun WeeklySheetGoalCard(
         Spacer(modifier = Modifier.height(8.dp))
         CompactWeeklySevenDayBar(
             timeline = dayState.weekTimeline,
+            daysOverride = dayState.displayDays,
             unitsByDateIso = dayState.unitsByDateInActiveWeek,
             onSelectDay = { slot -> onSelectDay(dayState.selectionFor(goal, slot)) }
         )
