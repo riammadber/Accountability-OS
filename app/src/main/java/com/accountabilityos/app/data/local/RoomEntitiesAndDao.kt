@@ -29,7 +29,11 @@ data class GoalEntity(
     val startDateIso: String = "",
     val dueDateIso: String,
     val whyImportant: String,
-    val isDefaultSeed: Boolean = false
+    val isDefaultSeed: Boolean = false,
+    val deletedAtIso: String? = null,
+    val deletedByUserId: String? = null,
+    @ColumnInfo(defaultValue = "")
+    val deleteReason: String = ""
 )
 
 @Entity(
@@ -114,7 +118,8 @@ data class GroupMemberEntity(
     val featureOverridesJson: String,
     val trialStartDateIso: String? = null,
     val trialEndDateIso: String? = null,
-    val programStartDateIso: String? = null
+    val programStartDateIso: String? = null,
+    val visibleMonthlyIncomeBdt: Long? = null
 )
 
 @Entity(
@@ -295,13 +300,42 @@ data class GroupInvitationEntity(
     val isIncoming: Boolean
 )
 
+@Entity(
+    tableName = "goal_restore_requests",
+    indices = [
+        Index(value = ["isIncoming"], name = "idx_goal_restore_incoming"),
+        Index(value = ["groupId"], name = "idx_goal_restore_groupId"),
+        Index(value = ["goalId"], name = "idx_goal_restore_goalId")
+    ]
+)
+data class GoalRestoreRequestEntity(
+    @PrimaryKey val id: String,
+    val groupId: String,
+    val goalId: String,
+    val goalTitle: String,
+    val goalHorizon: String,
+    val targetUserId: String,
+    val requestedByUserId: String,
+    val requestedByName: String,
+    val reason: String,
+    val status: String,
+    val createdAtIso: String,
+    val isIncoming: Boolean
+)
+
 @Dao
 interface AccountabilityDao {
     @Query("SELECT COUNT(*) FROM goals")
     suspend fun countGoals(): Int
 
-    @Query("SELECT * FROM goals")
+    @Query("SELECT * FROM goals WHERE deletedAtIso IS NULL OR deletedAtIso = ''")
     fun observeGoals(): Flow<List<GoalEntity>>
+
+    @Query("SELECT * FROM goals WHERE deletedAtIso IS NOT NULL AND deletedAtIso != '' ORDER BY deletedAtIso DESC")
+    fun observeArchivedGoals(): Flow<List<GoalEntity>>
+
+    @Query("SELECT * FROM goals")
+    suspend fun getAllGoalsRaw(): List<GoalEntity>
 
     @Upsert
     suspend fun upsertGoals(items: List<GoalEntity>)
@@ -582,6 +616,22 @@ interface AccountabilityDao {
 
     @Query("DELETE FROM group_invitations WHERE id = :id")
     suspend fun deleteGroupInvitationById(id: String)
+
+    // Goal Restore (Undo) Requests
+    @Query("SELECT * FROM goal_restore_requests WHERE isIncoming = 1 AND status = 'PENDING'")
+    fun observeIncomingGoalRestoreRequests(): Flow<List<GoalRestoreRequestEntity>>
+
+    @Query("SELECT * FROM goal_restore_requests WHERE isIncoming = 0 AND status = 'PENDING'")
+    fun observeSentGoalRestoreRequests(): Flow<List<GoalRestoreRequestEntity>>
+
+    @Upsert
+    suspend fun upsertGoalRestoreRequests(items: List<GoalRestoreRequestEntity>)
+
+    @Query("DELETE FROM goal_restore_requests")
+    suspend fun deleteAllGoalRestoreRequests()
+
+    @Query("DELETE FROM goal_restore_requests WHERE id = :id")
+    suspend fun deleteGoalRestoreRequestById(id: String)
 }
 
 @Database(
@@ -598,9 +648,10 @@ interface AccountabilityDao {
         DailyTimeLogEntity::class,
         DeletionRequestEntity::class,
         SyncOutboxEntity::class,
-        GroupInvitationEntity::class
+        GroupInvitationEntity::class,
+        GoalRestoreRequestEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 abstract class AccountabilityDatabase : RoomDatabase() {

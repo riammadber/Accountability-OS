@@ -415,6 +415,37 @@ private val MIGRATION_17_18 = object : Migration(17, 18) {
     }
 }
 
+private val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `goals` ADD COLUMN `deletedAtIso` TEXT")
+        db.execSQL("ALTER TABLE `goals` ADD COLUMN `deletedByUserId` TEXT")
+        db.execSQL("ALTER TABLE `goals` ADD COLUMN `deleteReason` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `group_members` ADD COLUMN `visibleMonthlyIncomeBdt` INTEGER")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `goal_restore_requests` (
+                `id` TEXT NOT NULL,
+                `groupId` TEXT NOT NULL,
+                `goalId` TEXT NOT NULL,
+                `goalTitle` TEXT NOT NULL,
+                `goalHorizon` TEXT NOT NULL,
+                `targetUserId` TEXT NOT NULL,
+                `requestedByUserId` TEXT NOT NULL,
+                `requestedByName` TEXT NOT NULL,
+                `reason` TEXT NOT NULL,
+                `status` TEXT NOT NULL,
+                `createdAtIso` TEXT NOT NULL,
+                `isIncoming` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `idx_goal_restore_incoming` ON `goal_restore_requests` (`isIncoming`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `idx_goal_restore_groupId` ON `goal_restore_requests` (`groupId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `idx_goal_restore_goalId` ON `goal_restore_requests` (`goalId`)")
+    }
+}
+
 val dataModule = module {
     single { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     single {
@@ -439,7 +470,8 @@ val dataModule = module {
             MIGRATION_14_15,
             MIGRATION_15_16,
             MIGRATION_16_17,
-            MIGRATION_17_18
+            MIGRATION_17_18,
+            MIGRATION_18_19
         ).build()
     }
     single { get<AccountabilityDatabase>().accountabilityDao() }

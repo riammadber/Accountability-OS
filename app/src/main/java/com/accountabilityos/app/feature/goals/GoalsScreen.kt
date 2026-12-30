@@ -66,7 +66,8 @@ fun GoalsScreen(
     onSelfDeleteGoal: (goalId: String) -> Unit = {},
     onUpdateProgramSchedule: (trialStartIso: String?, trialEndIso: String?, programStartIso: String?) -> Unit = { _, _, _ -> },
     onDeleteDefaultLog: (String) -> Unit,
-    onClearAllDefaults: () -> Unit
+    onClearAllDefaults: () -> Unit,
+    onRespondToGoalRestoreRequest: (requestId: String, accept: Boolean) -> Unit = { _, _ -> }
 ) {
     val strings = LocalAppStrings.current
     val horizons = remember {
@@ -218,6 +219,17 @@ fun GoalsScreen(
                     today = state.todayDate,
                     onEditClick = { showScheduleDialog = true }
                 )
+            }
+
+            if (state.incomingGoalRestoreRequests.isNotEmpty()) {
+                items(state.incomingGoalRestoreRequests, key = { "goal_restore_${it.id}" }) { req ->
+                    com.accountabilityos.app.feature.group.IncomingGoalRestoreCard(
+                        request = req,
+                        isBusy = state.isGroupActionInProgress,
+                        onAccept = { onRespondToGoalRestoreRequest(req.id, true) },
+                        onDecline = { onRespondToGoalRestoreRequest(req.id, false) }
+                    )
+                }
             }
 
             // 2. Cascade Tabs (6-Month | Quarter | Month | Week)

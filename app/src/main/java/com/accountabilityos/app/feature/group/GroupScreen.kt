@@ -75,7 +75,8 @@ fun GroupScreen(
     onEncourageSubmission: (String) -> Unit,
     onVerifySubmission: (String) -> Unit,
     onInspectMember: (GroupMember) -> Unit = {},
-    onLockedPeerTap: () -> Unit = {}
+    onLockedPeerTap: () -> Unit = {},
+    onRespondToGoalRestoreRequest: (requestId: String, accept: Boolean) -> Unit = { _, _ -> }
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -106,8 +107,10 @@ fun GroupScreen(
     val weeklyReviewUnlocked = UnlockableFeature.WEEKLY_REVIEW_GATE in state.unlockedFeatures
     val peerEvidenceUnlocked = UnlockableFeature.PEER_EVIDENCE_UPLOAD in state.unlockedFeatures
     val peerProgressUnlocked = UnlockableFeature.PEER_PROGRESS_VISIBILITY in state.unlockedFeatures
+    val incomeVisibilityUnlocked = UnlockableFeature.INCOME_VISIBILITY in state.unlockedFeatures
+    // Strict symmetric visibility (approved Options 1ক & 2ক): OFF blocks Manager & Super Admin too!
     val canInspectMember: (GroupMember) -> Boolean = { m ->
-        m.userId == state.user.id || isManager || peerProgressUnlocked
+        m.userId == state.user.id || (peerProgressUnlocked && !state.group.isSoloMode)
     }
     val onMemberClick: (GroupMember) -> Unit = { m ->
         if (canInspectMember(m)) onInspectMember(m) else onLockedPeerTap()
@@ -159,6 +162,17 @@ fun GroupScreen(
                         isBusy = state.isGroupActionInProgress,
                         onAccept = { invitationToAcceptConfirm = inv },
                         onDecline = { onRespondToGroupInvitation(inv.id, false) }
+                    )
+                }
+            }
+
+            if (state.incomingGoalRestoreRequests.isNotEmpty()) {
+                items(state.incomingGoalRestoreRequests, key = { "group_restore_${it.id}" }) { req ->
+                    IncomingGoalRestoreCard(
+                        request = req,
+                        isBusy = state.isGroupActionInProgress,
+                        onAccept = { onRespondToGoalRestoreRequest(req.id, true) },
+                        onDecline = { onRespondToGoalRestoreRequest(req.id, false) }
                     )
                 }
             }
@@ -411,6 +425,23 @@ fun GroupScreen(
                                         },
                                         tone = if (member.habitCompletionPercent >= 80) PillTone.EMERALD else PillTone.SLATE
                                     )
+                                }
+                                if (incomeVisibilityUnlocked) {
+                                    val incomeValue = if (member.userId == state.user.id) {
+                                        state.user.privateMonthlyIncomeBdt
+                                    } else {
+                                        member.visibleMonthlyIncomeBdt
+                                    }
+                                    incomeValue?.let { inc ->
+                                        StatusPillBadge(
+                                            text = if (strings.isBangla) {
+                                                "💰 মাসিক আয়: ৳${formatBdt(inc)}"
+                                            } else {
+                                                "💰 Monthly Income: ৳${formatBdt(inc)}"
+                                            },
+                                            tone = PillTone.GOLD
+                                        )
+                                    }
                                 }
                             }
                         }

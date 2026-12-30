@@ -18,6 +18,9 @@ interface AccountabilityRepository {
     fun observeDeletionRequests(): Flow<List<DeletionRequest>>
     fun observeIncomingGroupInvitations(): Flow<List<GroupInvitation>> = kotlinx.coroutines.flow.flowOf(emptyList())
     fun observeSentGroupInvitations(): Flow<List<GroupInvitation>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    fun observeArchivedGoals(): Flow<List<SmartGoal>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    fun observeIncomingGoalRestoreRequests(): Flow<List<GoalRestoreRequest>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    fun observeSentGoalRestoreRequests(): Flow<List<GoalRestoreRequest>> = kotlinx.coroutines.flow.flowOf(emptyList())
     fun observePendingOutboxCount(): Flow<Int> = kotlinx.coroutines.flow.flowOf(0)
     fun isLiveSupabaseConfigured(): Boolean
 
@@ -90,6 +93,18 @@ interface AccountabilityRepository {
     suspend fun fetchMemberGoalsAndHabitsForManager(
         member: GroupMember
     ): Result<MemberInspectionSnapshot> = Result.success(MemberInspectionSnapshot(member))
+    suspend fun requestGoalRestore(
+        goalId: String,
+        targetUserId: String,
+        reason: String = ""
+    ): Result<Unit> = Result.failure(IllegalStateException("Supabase not configured"))
+    suspend fun respondToGoalRestoreRequest(
+        requestId: String,
+        accept: Boolean
+    ): Result<Unit> = Result.failure(IllegalStateException("Supabase not configured"))
+    suspend fun cancelGoalRestoreRequest(
+        requestId: String
+    ): Result<Unit> = Result.failure(IllegalStateException("Supabase not configured"))
     suspend fun fetchAllGroupsForSuperAdmin(): Result<List<AccountabilityGroup>> =
         Result.success(emptyList())
     suspend fun updatePrivateMonthlyIncome(monthlyIncomeBdt: Long): Result<Unit>

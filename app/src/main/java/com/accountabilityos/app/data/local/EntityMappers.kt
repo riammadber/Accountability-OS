@@ -24,7 +24,10 @@ internal fun GoalEntity.toDomain() = SmartGoal(
     startDateIso = startDateIso,
     dueDateIso = dueDateIso,
     reflection = GoalReflection(whyImportant = whyImportant),
-    isDefaultSeed = isDefaultSeed
+    isDefaultSeed = isDefaultSeed,
+    deletedAtIso = deletedAtIso,
+    deletedByUserId = deletedByUserId,
+    deleteReason = deleteReason
 )
 
 internal fun SmartGoal.toEntity() = GoalEntity(
@@ -45,7 +48,10 @@ internal fun SmartGoal.toEntity() = GoalEntity(
     startDateIso = startDateIso,
     dueDateIso = dueDateIso,
     whyImportant = reflection.whyImportant,
-    isDefaultSeed = isDefaultSeed
+    isDefaultSeed = isDefaultSeed,
+    deletedAtIso = deletedAtIso,
+    deletedByUserId = deletedByUserId,
+    deleteReason = deleteReason
 )
 
 internal fun DailyTaskEntity.toDomain() = DailyTask(
@@ -190,7 +196,8 @@ internal fun GroupMemberEntity.toDomain(): GroupMember {
         featureOverrides = typedMap,
         trialStartDateIso = trialStartDateIso,
         trialEndDateIso = trialEndDateIso,
-        programStartDateIso = programStartDateIso
+        programStartDateIso = programStartDateIso,
+        visibleMonthlyIncomeBdt = visibleMonthlyIncomeBdt
     )
 }
 
@@ -214,9 +221,40 @@ internal fun GroupMember.toEntity(): GroupMemberEntity {
         featureOverridesJson = mapperJson.encodeToString(stringMap),
         trialStartDateIso = trialStartDateIso,
         trialEndDateIso = trialEndDateIso,
-        programStartDateIso = programStartDateIso
+        programStartDateIso = programStartDateIso,
+        visibleMonthlyIncomeBdt = visibleMonthlyIncomeBdt
     )
 }
+
+internal fun GoalRestoreRequestEntity.toDomain() = GoalRestoreRequest(
+    id = id,
+    groupId = groupId,
+    goalId = goalId,
+    goalTitle = goalTitle,
+    goalHorizon = runCatching { GoalHorizon.valueOf(goalHorizon) }.getOrDefault(GoalHorizon.WEEKLY),
+    targetUserId = targetUserId,
+    requestedByUserId = requestedByUserId,
+    requestedByName = requestedByName,
+    reason = reason,
+    status = status,
+    createdAtIso = createdAtIso,
+    isIncoming = isIncoming
+)
+
+internal fun GoalRestoreRequest.toEntity() = GoalRestoreRequestEntity(
+    id = id,
+    groupId = groupId,
+    goalId = goalId,
+    goalTitle = goalTitle,
+    goalHorizon = goalHorizon.name,
+    targetUserId = targetUserId,
+    requestedByUserId = requestedByUserId,
+    requestedByName = requestedByName,
+    reason = reason,
+    status = status,
+    createdAtIso = createdAtIso,
+    isIncoming = isIncoming
+)
 
 internal fun WeeklySubmissionEntity.toDomain() = WeeklySubmission(
     id = id,

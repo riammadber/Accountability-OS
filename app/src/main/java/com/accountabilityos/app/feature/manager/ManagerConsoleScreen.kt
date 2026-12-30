@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
@@ -60,6 +61,7 @@ fun ManagerConsoleScreen(
     onSetMemberManagerRole: (memberId: String, makeManager: Boolean) -> Unit = { _, _ -> },
     onStepDownManager: () -> Unit = {},
     onInspectMember: (GroupMember) -> Unit = {},
+    onLockedPeerTap: () -> Unit = {},
     onDismissMemberInspection: () -> Unit = {},
     onManagerDirectDeleteGoal: (goalId: String) -> Unit = {},
     onManagerDirectDeleteHabit: (habitId: String) -> Unit = {}
@@ -77,6 +79,14 @@ fun ManagerConsoleScreen(
 
     val pendingDeletions = state.pendingDeletionRequests
     val pendingJoins = state.group.pendingJoinRequests
+    val peerProgressUnlocked = UnlockableFeature.PEER_PROGRESS_VISIBILITY in state.unlockedFeatures
+    val incomeVisibilityUnlocked = UnlockableFeature.INCOME_VISIBILITY in state.unlockedFeatures
+    val canInspectMember: (GroupMember) -> Boolean = { m ->
+        m.userId == state.user.id || (peerProgressUnlocked && !state.group.isSoloMode)
+    }
+    val onMemberClick: (GroupMember) -> Unit = { m ->
+        if (canInspectMember(m)) onInspectMember(m) else onLockedPeerTap()
+    }
     // Even a Manager cannot directly self-delete their OWN Goals/Habits (must request peer Manager!)
     val userGoalRoots = remember(state.goals, state.user.id, state.user.isSuperAdmin) {
         val nonDefaults = state.goals.filter {
@@ -670,7 +680,7 @@ fun ManagerConsoleScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.medium)
-                                .clickable { onInspectMember(member) },
+                                .clickable { onMemberClick(member) },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -705,6 +715,18 @@ fun ManagerConsoleScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = WarmSlate
                                 )
+                                if (incomeVisibilityUnlocked) {
+                                    val incVal = if (member.userId == state.user.id) state.user.privateMonthlyIncomeBdt else member.visibleMonthlyIncomeBdt
+                                    incVal?.let { inc ->
+                                        Text(
+                                            text = if (strings.isBangla) "💰 আয়: ৳${com.accountabilityos.app.feature.group.formatBdt(inc)}"
+                                            else "💰 Income: ৳${com.accountabilityos.app.feature.group.formatBdt(inc)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = AntiqueGoldDark,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
                             }
 
                             if (member.role == MemberRole.CAPTAIN) {
@@ -735,10 +757,11 @@ fun ManagerConsoleScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            val inspectable = canInspectMember(member)
                             Surface(
                                 shape = CircleShape,
-                                color = ForestEmeraldSoft,
-                                modifier = Modifier.clickable { onInspectMember(member) }
+                                color = if (inspectable) ForestEmeraldSoft else MutedSlateSoft,
+                                modifier = Modifier.clickable { onMemberClick(member) }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -746,16 +769,20 @@ fun ManagerConsoleScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Visibility,
+                                        imageVector = if (inspectable) Icons.Outlined.Visibility else Icons.Outlined.Lock,
                                         contentDescription = null,
-                                        tint = ForestEmeraldDark,
+                                        tint = if (inspectable) ForestEmeraldDark else WarmSlate,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = if (strings.isBangla) "গোল ও অভ্যাস" else "Goals & Habits",
+                                        text = if (inspectable) {
+                                            if (strings.isBangla) "গোল ও History" else "Goals & History"
+                                        } else {
+                                            if (strings.isBangla) "বন্ধ (OFF)" else "Hidden (OFF)"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = ForestEmeraldDark
+                                        color = if (inspectable) ForestEmeraldDark else WarmSlate
                                     )
                                 }
                             }

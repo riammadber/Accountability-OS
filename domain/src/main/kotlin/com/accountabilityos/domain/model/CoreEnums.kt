@@ -181,10 +181,17 @@ enum class UnlockableFeature(
         defaultEnabled = true
     ),
     PEER_PROGRESS_VISIBILITY(
-        titleBn = "সদস্যদের বিস্তারিত অগ্রগতি দেখা (গোল ও অভ্যাস)",
-        titleEn = "Peer Progress Details (Goals & Habits)",
-        descriptionBn = "আনলক করলে গ্রুপের সকল সদস্য একে অপরের গোল, শুরুর তারিখ ও অভ্যাস (Read-Only) দেখতে পারবে। লক থাকলে শুধু ম্যানেজার দেখতে পারবে।",
-        descriptionEn = "When unlocked, all group members can inspect each other's goals, start dates, and habits (read-only). When locked, only managers can inspect.",
+        titleBn = "সবার গোল ও অভ্যাস দেখা (ম্যানেজার সহ)",
+        titleEn = "Shared Goals & Habits (Incl. Manager)",
+        descriptionBn = "চালু করলে সবাই (ম্যানেজার সহ) একে অপরের বর্তমান গোল ও অভ্যাস দেখতে পারবে এবং ম্যানেজার পূর্বের গোল (History) ও Undo অনুরোধ করতে পারবে। বন্ধ থাকলে কেউ কারোর গোল দেখতে পারবে না।",
+        descriptionEn = "When ON, everyone (incl. Manager) sees active goals & habits, plus Managers can review deleted History & send Undo requests. When OFF, nobody sees anyone else's goals.",
+        defaultEnabled = false
+    ),
+    INCOME_VISIBILITY(
+        titleBn = "সবার মাসিক আয় দেখা (রিয়েল-টাইম)",
+        titleEn = "Shared Monthly Income (Real-Time)",
+        descriptionBn = "চালু করলে গ্রুপের সবাই (ম্যানেজার সহ) একে অপরের বর্তমান মাসিক আয় দেখতে পারবে। বন্ধ থাকলে কেউ কারোর আয় দেখতে পারবে না।",
+        descriptionEn = "When ON, everyone in the group (incl. Manager) sees each other's current monthly income. When OFF, income is completely private.",
         defaultEnabled = false
     )
 }

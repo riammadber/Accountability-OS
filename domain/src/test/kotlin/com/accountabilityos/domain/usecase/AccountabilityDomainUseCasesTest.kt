@@ -2048,4 +2048,63 @@ class AccountabilityDomainUseCasesTest {
         assertEquals(72, memberA.goalCompletionPercent)
         assertEquals(85, memberA.habitCompletionPercent)
     }
+
+    @Test
+    fun `income visibility is locked by default and archived goal flag reflects deletedAtIso`() {
+        val access = EvaluateFeatureAccessUseCase()
+        assertFalse(UnlockableFeature.INCOME_VISIBILITY.defaultEnabled)
+
+        val member = GroupMember(
+            id = "m_1",
+            groupId = "g1",
+            subTeamId = null,
+            userId = "u_1",
+            fullName = "Rahim",
+            avatarInitials = "RA",
+            role = MemberRole.MEMBER,
+            visibleMonthlyIncomeBdt = 45_000L
+        )
+        val groupOff = AccountabilityGroup(
+            id = "g1",
+            name = "Group",
+            description = "",
+            inviteCode = "AOS-INC",
+            managerUserId = "u_mgr",
+            enabledFeatures = setOf(UnlockableFeature.FINANCIAL_VAULT_SADAQAH),
+            members = listOf(member)
+        )
+        assertFalse(access.isFeatureUnlocked(UnlockableFeature.INCOME_VISIBILITY, groupOff, member))
+        assertTrue(
+            access.isFeatureUnlocked(
+                UnlockableFeature.INCOME_VISIBILITY,
+                groupOff.copy(enabledFeatures = groupOff.enabledFeatures + UnlockableFeature.INCOME_VISIBILITY),
+                member
+            )
+        )
+
+        val activeGoal = SmartGoal(
+            id = "g_act",
+            userId = "u_1",
+            groupId = "g1",
+            parentGoalId = null,
+            horizon = GoalHorizon.WEEKLY,
+            lifePriority = LifePriority.FINANCIAL,
+            priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
+            periodLabel = "W1",
+            title = "Save",
+            measurableMetric = "5000 BDT",
+            targetValue = 5000.0,
+            currentValue = 1000.0,
+            unit = "BDT"
+        )
+        val archivedGoal = activeGoal.copy(
+            id = "g_arc",
+            deletedAtIso = "2026-12-29T03:00:00Z",
+            deletedByUserId = "u_1",
+            deleteReason = "Replaced"
+        )
+        assertFalse(activeGoal.isArchived)
+        assertTrue(archivedGoal.isArchived)
+        assertEquals("Replaced", archivedGoal.deleteReason)
+    }
 }

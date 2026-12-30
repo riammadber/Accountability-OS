@@ -13,7 +13,8 @@ data class UserProfile(
     val pendingGroupInviteCode: String = "",
     val trialStartDateIso: String? = null,
     val trialEndDateIso: String? = null,
-    val programStartDateIso: String? = null
+    val programStartDateIso: String? = null,
+    val visibleMonthlyIncomeBdt: Long? = null
 ) {
     fun isInTrialPeriod(today: java.time.LocalDate = java.time.LocalDate.now()): Boolean {
         val ts = trialStartDateIso?.takeIf { it.isNotBlank() }
@@ -108,8 +109,14 @@ data class SmartGoal(
     val startDateIso: String = "",
     val dueDateIso: String = "",
     val reflection: GoalReflection = GoalReflection(),
-    val isDefaultSeed: Boolean = false
+    val isDefaultSeed: Boolean = false,
+    val deletedAtIso: String? = null,
+    val deletedByUserId: String? = null,
+    val deleteReason: String = ""
 ) {
+    val isArchived: Boolean
+        get() = !deletedAtIso.isNullOrBlank()
+
     val exactProgressPercent: Double
         get() = if (targetValue <= 0.0 || currentValue <= 0.0) 0.0
         else ((currentValue * 100.0) / targetValue).coerceIn(0.0, 100.0)
@@ -363,7 +370,8 @@ data class GroupMember(
     val featureOverrides: Map<UnlockableFeature, Boolean> = emptyMap(),
     val trialStartDateIso: String? = null,
     val trialEndDateIso: String? = null,
-    val programStartDateIso: String? = null
+    val programStartDateIso: String? = null,
+    val visibleMonthlyIncomeBdt: Long? = null
 ) {
     fun cycleStatusLabel(
         today: java.time.LocalDate = java.time.LocalDate.now(),
@@ -644,12 +652,32 @@ data class SyncStatusSummary(
     val lastSyncedLabel: String = ""
 )
 
+data class GoalRestoreRequest(
+    val id: String,
+    val groupId: String,
+    val goalId: String,
+    val goalTitle: String,
+    val goalHorizon: GoalHorizon = GoalHorizon.WEEKLY,
+    val targetUserId: String,
+    val requestedByUserId: String,
+    val requestedByName: String = "",
+    val reason: String = "",
+    val status: String = "PENDING",
+    val createdAtIso: String = "",
+    val isIncoming: Boolean = true
+)
+
 data class MemberInspectionSnapshot(
     val member: GroupMember,
     val goals: List<SmartGoal> = emptyList(),
     val habits: List<Habit> = emptyList(),
     val isReadOnly: Boolean = false,
-    val progressLogs: List<DailyProgressLog> = emptyList()
+    val progressLogs: List<DailyProgressLog> = emptyList(),
+    val archivedGoals: List<SmartGoal> = emptyList(),
+    val canViewHistory: Boolean = false,
+    val canRequestUndo: Boolean = false,
+    val pendingRestoreGoalIds: Set<String> = emptySet(),
+    val visibleMonthlyIncomeBdt: Long? = null
 )
 
 data class AuthDeepLinkErrorEvent(

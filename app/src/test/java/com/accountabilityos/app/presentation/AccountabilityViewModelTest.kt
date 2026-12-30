@@ -1022,7 +1022,103 @@ class AccountabilityViewModelTest {
         viewModel.notifyPeerProgressLocked()
         advanceUntilIdle()
         assertEquals(1, snackbars.size)
-        assertTrue(snackbars.first().contains("লক"))
+        assertTrue(snackbars.first().contains("বন্ধ (OFF)"))
+
+        snackJob.cancel()
+        collector.cancel()
+    }
+
+    @Test
+    fun `goal restore request accept decline and cancel flows update UI state cleanly`() = runTest(testDispatcher) {
+        val fakeRepo = FakeAccountabilityRepository()
+        val viewModel = AccountabilityViewModel(
+            repository = fakeRepo,
+            evaluateScore = EvaluateCompletionScoreUseCase(),
+            evaluateFeatureAccess = EvaluateFeatureAccessUseCase(),
+            calculateFundSettlement = CalculateMonthlyFundSettlementUseCase(),
+            computationDispatcher = testDispatcher
+        )
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        val snackbars = mutableListOf<String>()
+        val snackJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.snackbarEvents.collect { snackbars.add(it) }
+        }
+        advanceUntilIdle()
+
+        val peer = GroupMember(
+            id = "m_sadia",
+            groupId = "g1",
+            subTeamId = "t1",
+            userId = "u_sadia",
+            fullName = "Sadia",
+            avatarInitials = "SK",
+            role = MemberRole.MEMBER,
+            visibleMonthlyIncomeBdt = 35_000L
+        )
+        val archived = SmartGoal(
+            id = "g_old",
+            userId = "u_sadia",
+            groupId = "g1",
+            parentGoalId = null,
+            horizon = GoalHorizon.WEEKLY,
+            lifePriority = LifePriority.SPIRITUAL,
+            priorityRank = GoalPriorityRank.PRIMARY_MUST_DO,
+            periodLabel = "W1",
+            title = "Old Quran Goal",
+            measurableMetric = "10 পৃষ্ঠা",
+            targetValue = 10.0,
+            currentValue = 4.0,
+            unit = "পৃষ্ঠা",
+            deletedAtIso = "2026-12-28T10:00:00Z"
+        )
+        fakeRepo.nextInspectionResult = Result.success(
+            MemberInspectionSnapshot(
+                member = peer,
+                goals = emptyList(),
+                habits = emptyList(),
+                archivedGoals = listOf(archived),
+                canViewHistory = true,
+                canRequestUndo = true,
+                visibleMonthlyIncomeBdt = 35_000L
+            )
+        )
+
+        viewModel.inspectMemberForManager(peer)
+        advanceUntilIdle()
+        assertEquals(listOf(archived), viewModel.uiState.value.inspectedMemberSnapshot?.archivedGoals)
+        assertEquals(35_000L, viewModel.uiState.value.inspectedMemberSnapshot?.visibleMonthlyIncomeBdt)
+
+        viewModel.requestGoalRestore("g_old", "u_sadia", "Keep trying")
+        advanceUntilIdle()
+        assertTrue("g_old" in viewModel.uiState.value.inspectedMemberSnapshot?.pendingRestoreGoalIds.orEmpty())
+        assertEquals(1, fakeRepo.restoreRequestCalls)
+
+        viewModel.cancelGoalRestoreRequest("req_1", "g_old")
+        advanceUntilIdle()
+        assertFalse("g_old" in viewModel.uiState.value.inspectedMemberSnapshot?.pendingRestoreGoalIds.orEmpty())
+
+        fakeRepo.incomingRestoreRequestsFlow.value = listOf(
+            GoalRestoreRequest(
+                id = "req_2",
+                groupId = "g1",
+                goalId = "g_old",
+                goalTitle = "Old Quran Goal",
+                goalHorizon = GoalHorizon.WEEKLY,
+                targetUserId = "u_mgr",
+                requestedByUserId = "u_other_mgr",
+                requestedByName = "Co-Manager",
+                reason = "Try again"
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.incomingGoalRestoreRequests.size)
+
+        viewModel.respondToGoalRestoreRequest("req_2", accept = true)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.incomingGoalRestoreRequests.isEmpty())
+        assertTrue(snackbars.last().contains("পুনরায় যোগ"))
 
         snackJob.cancel()
         collector.cancel()
@@ -1048,7 +1144,25 @@ private class FakeAccountabilityRepository : AccountabilityRepository {
     val pendingOutboxFlow = MutableStateFlow(0)
     val incomingInvitationsFlow = MutableStateFlow<List<GroupInvitation>>(emptyList())
     val sentInvitationsFlow = MutableStateFlow<List<GroupInvitation>>(emptyList())
+    val incomingRestoreRequestsFlow = MutableStateFlow<List<GoalRestoreRequest>>(emptyList())
+    val sentRestoreRequestsFlow = MutableStateFlow<List<GoalRestoreRequest>>(emptyList())
+    var restoreRequestCalls: Int = 0
     private val deepLinkErrorFlow = MutableStateFlow<AuthDeepLinkErrorEvent?>(null)
+
+    override fun observeIncomingGoalRestoreRequests(): Flow<List<GoalRestoreRequest>> = incomingRestoreRequestsFlow
+    override fun observeSentGoalRestoreRequests(): Flow<List<GoalRestoreRequest>> = sentRestoreRequestsFlow
+    override suspend fun requestGoalRestore(goalId: String, targetUserId: String, reason: String): Result<Unit> {
+        restoreRequestCalls++
+        return Result.success(Unit)
+    }
+    override suspend fun respondToGoalRestoreRequest(requestId: String, accept: Boolean): Result<Unit> {
+        incomingRestoreRequestsFlow.value = incomingRestoreRequestsFlow.value.filterNot { it.id == requestId }
+        return Result.success(Unit)
+    }
+    override suspend fun cancelGoalRestoreRequest(requestId: String): Result<Unit> {
+        sentRestoreRequestsFlow.value = sentRestoreRequestsFlow.value.filterNot { it.id == requestId }
+        return Result.success(Unit)
+    }
 
     override fun observeIncomingGroupInvitations(): Flow<List<GroupInvitation>> = incomingInvitationsFlow
     override fun observeSentGroupInvitations(): Flow<List<GroupInvitation>> = sentInvitationsFlow

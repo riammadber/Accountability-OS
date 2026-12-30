@@ -263,6 +263,22 @@ class AccountabilityRepositoryImpl(
         )
     }
 
+    override fun observeArchivedGoals(): Flow<List<SmartGoal>> = combine(
+        dao.observeArchivedGoals(),
+        dao.observeDailyProgressLogs()
+    ) { goalEntities, logEntities ->
+        rollupUseCase.computeRolledUpGoals(
+            goals = goalEntities.map { it.toDomain() },
+            progressLogs = logEntities.map { it.toDomain() }
+        ).sortedByDescending { it.deletedAtIso.orEmpty() }
+    }
+
+    override fun observeIncomingGoalRestoreRequests(): Flow<List<GoalRestoreRequest>> =
+        dao.observeIncomingGoalRestoreRequests().map { list -> list.map { it.toDomain() } }
+
+    override fun observeSentGoalRestoreRequests(): Flow<List<GoalRestoreRequest>> =
+        dao.observeSentGoalRestoreRequests().map { list -> list.map { it.toDomain() } }
+
     override fun observeScheduleSlots(): Flow<List<WeeklyScheduleSlot>> =
         dao.observeScheduleSlots().map { list -> list.map { it.toDomain() } }
 
@@ -682,6 +698,7 @@ class AccountabilityRepositoryImpl(
     }
 
     override suspend fun selfDeleteGoal(goalId: String): Result<Unit> {
+        val user = observeCurrentUser().first()
         val existing = dao.getGoalById(goalId)?.toDomain()
             ?: return Result.failure(IllegalArgumentException("গোল পাওয়া যায়নি"))
         if (existing.isDefaultSeed) return deleteDefaultGoal(goalId)
@@ -691,7 +708,7 @@ class AccountabilityRepositoryImpl(
             )
         }
         val rootId = findGoalCascadeRootId(goalId)
-        deleteGoalTreeCompletely(rootId)
+        archiveGoalTreeLocally(rootId, user.id, "User deleted")
         dao.deleteDeletionRequestsForTarget(DeletionTargetType.GOAL.name, rootId)
         dao.deleteDeletionRequestsForTarget(DeletionTargetType.GOAL.name, goalId)
         syncEngine.queueOutboxAndTriggerSync("GOAL", rootId, "SELF_DELETE")
@@ -1410,7 +1427,11 @@ class AccountabilityRepositoryImpl(
         }
 
         when (req.targetType) {
-            DeletionTargetType.GOAL -> deleteGoalTreeCompletely(req.targetId)
+            DeletionTargetType.GOAL -> archiveGoalTreeLocally(
+                rootId = req.targetId,
+                actorUserId = user.id,
+                reason = req.reason.ifBlank { "Approved deletion" }
+            )
             DeletionTargetType.HABIT -> dao.deleteHabitById(req.targetId)
         }
         dao.upsertDeletionRequest(req.copy(status = DeletionRequestStatus.APPROVED).toEntity())
@@ -1491,10 +1512,10 @@ class AccountabilityRepositoryImpl(
         if (check.isFailure) return check
 
         val rootId = findGoalCascadeRootId(goalId)
-        deleteGoalTreeCompletely(rootId)
+        archiveGoalTreeLocally(rootId, user.id, "Manager archived")
         dao.deleteDeletionRequestsForTarget(DeletionTargetType.GOAL.name, rootId)
         dao.deleteDeletionRequestsForTarget(DeletionTargetType.GOAL.name, goalId)
-        val op = if (group.isSoloMode) "DELETE" else "MANAGER_DELETE"
+        val op = if (group.isSoloMode) "SELF_DELETE" else "MANAGER_DELETE"
         syncEngine.queueOutboxAndTriggerSync("GOAL", rootId, op)
         refreshCurrentUserTaskProgress()
         return Result.success(Unit)
@@ -1545,6 +1566,61 @@ class AccountabilityRepositoryImpl(
             currentId = parentId
         }
         return currentId
+    }
+
+    private suspend fun archiveGoalTreeLocally(
+        rootId: String,
+        actorUserId: String,
+        reason: String
+    ) {
+        val nowIso = java.time.Instant.now().toString()
+        val idsToArchive = mutableListOf<String>()
+        suspend fun collect(id: String) {
+            idsToArchive.add(id)
+            dao.getChildGoals(id).forEach { child -> collect(child.id) }
+        }
+        collect(rootId)
+        database.withTransaction {
+            idsToArchive.forEach { id ->
+                dao.getGoalById(id)?.let { existing ->
+                    if (existing.deletedAtIso.isNullOrBlank()) {
+                        dao.upsertGoal(
+                            existing.copy(
+                                deletedAtIso = nowIso,
+                                deletedByUserId = actorUserId,
+                                deleteReason = reason.trim().ifBlank { existing.deleteReason }
+                            )
+                        )
+                    }
+                }
+                // Drop any queued UPSERT for archived descendants so it never races with SELF_DELETE
+                if (id != rootId) {
+                    dao.deleteOutboxItemById("GOAL_$id")
+                }
+            }
+        }
+    }
+
+    private suspend fun restoreGoalTreeLocally(rootId: String) {
+        val idsToRestore = mutableListOf<String>()
+        suspend fun collect(id: String) {
+            idsToRestore.add(id)
+            dao.getChildGoals(id).forEach { child -> collect(child.id) }
+        }
+        collect(rootId)
+        database.withTransaction {
+            idsToRestore.forEach { id ->
+                dao.getGoalById(id)?.let { existing ->
+                    dao.upsertGoal(
+                        existing.copy(
+                            deletedAtIso = null,
+                            deletedByUserId = null,
+                            deleteReason = ""
+                        )
+                    )
+                }
+            }
+        }
     }
 
     private suspend fun deleteGoalTreeCompletely(goalId: String) {
@@ -2641,10 +2717,12 @@ class AccountabilityRepositoryImpl(
         val user = observeCurrentUser().first()
         val group = observeActiveGroup().first()
         val isOwnProfile = member.userId == user.id
-        val isManager = group.isUserManager(user.id, user.isSuperAdmin)
         val viewerMember = group.members.firstOrNull { it.userId == user.id && it.status == MemberStatus.ACTIVE }
-        val isPeerVisibilityUnlocked = !group.isSoloMode && viewerMember != null &&
-            com.accountabilityos.domain.usecase.EvaluateFeatureAccessUseCase().isFeatureUnlocked(
+        val accessUseCase = com.accountabilityos.domain.usecase.EvaluateFeatureAccessUseCase()
+        // Strict symmetric visibility (approved Options 1ক & 2ক):
+        // When PEER_PROGRESS_VISIBILITY is OFF, NOBODY (incl. Manager & Super Admin) can inspect others!
+        val isVisibilityUnlocked = !group.isSoloMode && viewerMember != null &&
+            accessUseCase.isFeatureUnlocked(
                 feature = UnlockableFeature.PEER_PROGRESS_VISIBILITY,
                 group = group,
                 member = viewerMember
@@ -2652,29 +2730,64 @@ class AccountabilityRepositoryImpl(
         val isTargetActiveInGroup = group.members.any {
             it.userId == member.userId && it.status == MemberStatus.ACTIVE
         }
-        val canInspectPeer = isPeerVisibilityUnlocked && isTargetActiveInGroup
-        if (!isOwnProfile && !isManager && !canInspectPeer) {
+        if (!isOwnProfile && !(isVisibilityUnlocked && isTargetActiveInGroup)) {
             return Result.failure(
-                IllegalStateException("ম্যানেজার এখনো সদস্যদের বিস্তারিত অগ্রগতি দেখার সুবিধা আনলক করেননি।")
+                IllegalStateException("সদস্যদের গোল ও অভ্যাস দেখা বর্তমানে বন্ধ (OFF) আছে। ম্যানেজার চালু করলে সবাই দেখতে পারবেন।")
             )
         }
-        val isReadOnlyView = !isManager && !user.isSuperAdmin
+        val canViewHistory = isOwnProfile || (isVisibilityUnlocked && viewerMember?.role == MemberRole.MANAGER && isTargetActiveInGroup)
+        val canRequestUndo = !isOwnProfile && canViewHistory
+        val isReadOnlyView = !(isVisibilityUnlocked && viewerMember?.role == MemberRole.MANAGER)
+        val isIncomeUnlocked = !group.isSoloMode && viewerMember != null &&
+            accessUseCase.isFeatureUnlocked(
+                feature = UnlockableFeature.INCOME_VISIBILITY,
+                group = group,
+                member = viewerMember
+            )
+        val pendingRestoreGoalIds = dao.observeSentGoalRestoreRequests().first()
+            .filter { it.targetUserId == member.userId }
+            .map { it.goalId }
+            .toSet()
+
         val authUid = if (supabaseSync.isConfigured) supabaseSync.awaitAuthUserId() else null
         // Local fast path if inspecting own profile or offline local records
         if (isOwnProfile || !supabaseSync.isConfigured || authUid == null) {
-            val localGoals = observeGoals().first().filter { it.userId == member.userId && !it.isDefaultSeed }
-            val localHabits = observeHabits().first().filter { it.userId == member.userId && !it.isDefaultSeed }
-            val localLogs = observeDailyProgressLogs().first().filter { it.userId == member.userId && !it.isDefaultSeed }
+            val allLocalGoals = dao.getAllGoalsRaw().map { it.toDomain() }
+                .filter { it.userId == member.userId && !it.isDefaultSeed }
+            val localLogs = observeDailyProgressLogs().first()
+                .filter { it.userId == member.userId && !it.isDefaultSeed }
+            val rolledAll = rollupUseCase.computeRolledUpGoals(allLocalGoals, localLogs)
+            val activeGoals = rolledAll.filter { !it.isArchived }
+            val archivedGoals = if (canViewHistory) {
+                rolledAll.filter { it.isArchived }.sortedByDescending { it.deletedAtIso.orEmpty() }
+            } else emptyList()
+            val localHabits = observeHabits().first()
+                .filter { it.userId == member.userId && !it.isDefaultSeed }
+            val income = when {
+                isOwnProfile -> user.privateMonthlyIncomeBdt
+                isIncomeUnlocked -> member.visibleMonthlyIncomeBdt
+                else -> null
+            }
             return Result.success(
                 MemberInspectionSnapshot(
                     member = member,
-                    goals = localGoals,
+                    goals = activeGoals,
                     habits = localHabits,
                     isReadOnly = isReadOnlyView,
-                    progressLogs = localLogs
+                    progressLogs = localLogs,
+                    archivedGoals = archivedGoals,
+                    canViewHistory = canViewHistory,
+                    canRequestUndo = canRequestUndo,
+                    pendingRestoreGoalIds = pendingRestoreGoalIds,
+                    visibleMonthlyIncomeBdt = income
                 )
             )
         }
+
+        val remoteIncome = if (isIncomeUnlocked) {
+            supabaseSync.fetchMemberIncomeIfAllowed(member.userId) ?: member.visibleMonthlyIncomeBdt
+        } else null
+
         return supabaseSync.fetchMemberGoalsAndHabitsForManager(member.userId).map { (rGoals, rHabits, rLogs) ->
             val domainGoals = CloudSnapshotHydrator.hydrateGoals(
                 remoteGoals = rGoals,
@@ -2689,18 +2802,75 @@ class AccountabilityRepositoryImpl(
                     existingLocalLog = null
                 )
             }
-            val rolledGoals = rollupUseCase.computeRolledUpGoals(
+            val rolledAll = rollupUseCase.computeRolledUpGoals(
                 goals = domainGoals,
                 progressLogs = domainLogs
             )
+            val activeGoals = rolledAll.filter { !it.isArchived }
+            val archivedGoals = if (canViewHistory) {
+                rolledAll.filter { it.isArchived }.sortedByDescending { it.deletedAtIso.orEmpty() }
+            } else emptyList()
             MemberInspectionSnapshot(
                 member = member,
-                goals = rolledGoals,
+                goals = activeGoals,
                 habits = rHabits.map { it.toDomainHabit() },
                 isReadOnly = isReadOnlyView,
-                progressLogs = domainLogs
+                progressLogs = domainLogs,
+                archivedGoals = archivedGoals,
+                canViewHistory = canViewHistory,
+                canRequestUndo = canRequestUndo,
+                pendingRestoreGoalIds = pendingRestoreGoalIds,
+                visibleMonthlyIncomeBdt = remoteIncome
             )
         }
+    }
+
+    override suspend fun requestGoalRestore(
+        goalId: String,
+        targetUserId: String,
+        reason: String
+    ): Result<Unit> {
+        val group = observeActiveGroup().first()
+        if (group.isSoloMode) {
+            return Result.failure(IllegalStateException("সলো মোডে Undo অনুরোধ পাঠানো যায় না"))
+        }
+        if (!supabaseSync.isConfigured || supabaseSync.awaitAuthUserId() == null) {
+            return Result.failure(IllegalStateException("ইন্টারনেট সংযোগ প্রয়োজন"))
+        }
+        val res = supabaseSync.requestGoalRestore(group.id, goalId, reason)
+        if (res.isFailure) return Result.failure(res.exceptionOrNull()!!)
+        syncWithCloud()
+        return Result.success(Unit)
+    }
+
+    override suspend fun respondToGoalRestoreRequest(
+        requestId: String,
+        accept: Boolean
+    ): Result<Unit> {
+        if (!supabaseSync.isConfigured || supabaseSync.awaitAuthUserId() == null) {
+            return Result.failure(IllegalStateException("ইন্টারনেট সংযোগ প্রয়োজন"))
+        }
+        val pendingReq = dao.observeIncomingGoalRestoreRequests().first().firstOrNull { it.id == requestId }
+        val res = supabaseSync.respondToGoalRestoreRequest(requestId, accept)
+        if (res.isFailure) return Result.failure(res.exceptionOrNull()!!)
+        if (accept && pendingReq != null) {
+            restoreGoalTreeLocally(pendingReq.goalId)
+        }
+        dao.deleteGoalRestoreRequestById(requestId)
+        syncWithCloud()
+        refreshCurrentUserTaskProgress()
+        return Result.success(Unit)
+    }
+
+    override suspend fun cancelGoalRestoreRequest(requestId: String): Result<Unit> {
+        if (!supabaseSync.isConfigured || supabaseSync.awaitAuthUserId() == null) {
+            return Result.failure(IllegalStateException("ইন্টারনেট সংযোগ প্রয়োজন"))
+        }
+        val res = supabaseSync.cancelGoalRestoreRequest(requestId)
+        if (res.isFailure) return res
+        dao.deleteGoalRestoreRequestById(requestId)
+        syncWithCloud()
+        return Result.success(Unit)
     }
 
     override suspend fun fetchAllGroupsForSuperAdmin(): Result<List<AccountabilityGroup>> {

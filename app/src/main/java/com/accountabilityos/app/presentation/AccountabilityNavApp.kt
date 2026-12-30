@@ -294,7 +294,8 @@ private fun MainScaffoldShell(
                         onSelfDeleteGoal = viewModel::selfDeleteGoal,
                         onUpdateProgramSchedule = viewModel::updateProgramSchedule,
                         onDeleteDefaultLog = viewModel::deleteDefaultProgressLog,
-                        onClearAllDefaults = viewModel::clearAllDefaultItems
+                        onClearAllDefaults = viewModel::clearAllDefaultItems,
+                        onRespondToGoalRestoreRequest = viewModel::respondToGoalRestoreRequest
                     )
 
                     "habits" -> HabitsScreen(
@@ -327,7 +328,8 @@ private fun MainScaffoldShell(
                         onEncourageSubmission = viewModel::encourageSubmission,
                         onVerifySubmission = viewModel::verifySubmissionAsCaptain,
                         onInspectMember = viewModel::inspectMemberForManager,
-                        onLockedPeerTap = viewModel::notifyPeerProgressLocked
+                        onLockedPeerTap = viewModel::notifyPeerProgressLocked,
+                        onRespondToGoalRestoreRequest = viewModel::respondToGoalRestoreRequest
                     )
 
                     "fund" -> FundScreen(
@@ -355,6 +357,7 @@ private fun MainScaffoldShell(
                         onSetMemberManagerRole = viewModel::setMemberManagerRole,
                         onStepDownManager = viewModel::stepDownAsManager,
                         onInspectMember = viewModel::inspectMemberForManager,
+                        onLockedPeerTap = viewModel::notifyPeerProgressLocked,
                         onDismissMemberInspection = viewModel::dismissMemberInspection,
                         onManagerDirectDeleteGoal = viewModel::managerDirectDeleteGoal,
                         onManagerDirectDeleteHabit = viewModel::managerDirectDeleteHabit
@@ -375,15 +378,18 @@ private fun MainScaffoldShell(
     }
 
     state.inspectedMemberSnapshot?.let { snapshot ->
-        val canDirectDelete = (isCurrentUserStillManager && snapshot.member.userId != state.user.id) ||
-            state.user.isSuperAdmin
+        val peerVisibilityOn = com.accountabilityos.domain.model.UnlockableFeature.PEER_PROGRESS_VISIBILITY in state.unlockedFeatures
+        val canDirectDelete = isCurrentUserStillManager && peerVisibilityOn && snapshot.member.userId != state.user.id
         MemberProgressDetailDialog(
             snapshot = snapshot,
+            sentRestoreRequests = state.sentGoalRestoreRequests,
             canDirectDelete = canDirectDelete,
             todayDate = state.todayDate,
             onDismiss = viewModel::dismissMemberInspection,
             onDirectDeleteGoal = viewModel::managerDirectDeleteGoal,
-            onDirectDeleteHabit = viewModel::managerDirectDeleteHabit
+            onDirectDeleteHabit = viewModel::managerDirectDeleteHabit,
+            onRequestGoalRestore = viewModel::requestGoalRestore,
+            onCancelGoalRestore = viewModel::cancelGoalRestoreRequest
         )
     }
 }

@@ -123,7 +123,10 @@ data class RemoteGoalDto(
     @SerialName("current_value") val currentValue: Double = 0.0,
     val unit: String = "%",
     @SerialName("start_date") val startDate: String = "",
-    @SerialName("due_date") val dueDate: String? = null
+    @SerialName("due_date") val dueDate: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+    @SerialName("deleted_by") val deletedBy: String? = null,
+    @SerialName("delete_reason") val deleteReason: String = ""
 )
 
 @Serializable
@@ -274,6 +277,27 @@ data class RemoteGroupInvitationDto(
 )
 
 @Serializable
+data class RemoteMemberIncomeDto(
+    @SerialName("user_id") val userId: String,
+    @SerialName("monthly_income_bdt") val monthlyIncomeBdt: Double = 0.0
+)
+
+@Serializable
+data class RemoteGoalRestoreRequestDto(
+    val id: String,
+    @SerialName("group_id") val groupId: String,
+    @SerialName("goal_id") val goalId: String,
+    @SerialName("goal_title") val goalTitle: String = "",
+    @SerialName("goal_horizon") val goalHorizon: String = "WEEKLY",
+    @SerialName("target_user_id") val targetUserId: String,
+    @SerialName("requested_by_user_id") val requestedByUserId: String,
+    @SerialName("requested_by_name") val requestedByName: String = "",
+    val reason: String = "",
+    val status: String = "PENDING",
+    @SerialName("created_at") val createdAt: String = ""
+)
+
+@Serializable
 data class RemoteCloudSnapshotEnvelope(
     val unchanged: Boolean = false,
     val fingerprint: String? = null,
@@ -295,7 +319,10 @@ data class RemoteCloudSnapshotEnvelope(
     @SerialName("my_fund_entries") val myFundEntries: List<RemoteMonthlyFundEntryDto> = emptyList(),
     @SerialName("sadaqah_disbursements") val sadaqahDisbursements: List<RemoteSadaqahDisbursementDto> = emptyList(),
     @SerialName("incoming_invitations") val incomingInvitations: List<RemoteGroupInvitationDto> = emptyList(),
-    @SerialName("sent_invitations") val sentInvitations: List<RemoteGroupInvitationDto> = emptyList()
+    @SerialName("sent_invitations") val sentInvitations: List<RemoteGroupInvitationDto> = emptyList(),
+    @SerialName("member_incomes") val memberIncomes: List<RemoteMemberIncomeDto> = emptyList(),
+    @SerialName("incoming_restore_requests") val incomingRestoreRequests: List<RemoteGoalRestoreRequestDto> = emptyList(),
+    @SerialName("sent_restore_requests") val sentRestoreRequests: List<RemoteGoalRestoreRequestDto> = emptyList()
 )
 
 data class PulledCloudSnapshot(
@@ -318,6 +345,9 @@ data class PulledCloudSnapshot(
     val sadaqahDisbursements: List<RemoteSadaqahDisbursementDto> = emptyList(),
     val incomingInvitations: List<RemoteGroupInvitationDto> = emptyList(),
     val sentInvitations: List<RemoteGroupInvitationDto> = emptyList(),
+    val memberIncomes: List<RemoteMemberIncomeDto> = emptyList(),
+    val incomingRestoreRequests: List<RemoteGoalRestoreRequestDto> = emptyList(),
+    val sentRestoreRequests: List<RemoteGoalRestoreRequestDto> = emptyList(),
     val unchanged: Boolean = false,
     val fingerprint: String? = null
 ) {
@@ -928,6 +958,53 @@ class SupabaseSyncService {
             )
         }
 
+    suspend fun requestGoalRestore(
+        groupId: String,
+        goalId: String,
+        reason: String
+    ): Result<JsonObject> = suspendSafeCatching {
+        val activeClient = client ?: throw IllegalStateException("Supabase not configured")
+        if (!isValidUuid(groupId) || !isValidUuid(goalId)) {
+            throw IllegalStateException("Invalid cloud goal or group ID")
+        }
+        val res = activeClient.postgrest.rpc(
+            function = "request_goal_restore",
+            parameters = buildJsonObject {
+                put("p_group_id", groupId)
+                put("p_goal_id", goalId)
+                put("p_reason", reason.trim())
+            }
+        )
+        res.decodeAs<JsonObject>()
+    }
+
+    suspend fun respondToGoalRestoreRequest(
+        requestId: String,
+        accept: Boolean
+    ): Result<JsonObject> = suspendSafeCatching {
+        val activeClient = client ?: throw IllegalStateException("Supabase not configured")
+        if (!isValidUuid(requestId)) throw IllegalStateException("Invalid restore request ID")
+        val res = activeClient.postgrest.rpc(
+            function = "respond_to_goal_restore_request",
+            parameters = buildJsonObject {
+                put("p_request_id", requestId)
+                put("p_accept", accept)
+            }
+        )
+        res.decodeAs<JsonObject>()
+    }
+
+    suspend fun cancelGoalRestoreRequest(requestId: String): Result<Unit> = suspendSafeCatching {
+        val activeClient = client ?: return Result.success(Unit)
+        if (!isValidUuid(requestId)) return Result.success(Unit)
+        activeClient.postgrest.rpc(
+            function = "cancel_goal_restore_request",
+            parameters = buildJsonObject {
+                put("p_request_id", requestId)
+            }
+        )
+    }
+
     suspend fun fetchActiveCloudGroupId(userId: String): Result<String?> = suspendSafeCatching {
         val activeClient = client ?: return Result.success(null)
         val activeMembership = activeClient.from("group_members")
@@ -962,7 +1039,10 @@ class SupabaseSyncService {
         currentValue = currentValue,
         unit = unit,
         startDate = startDateIso.ifBlank { java.time.LocalDate.now().toString() },
-        dueDate = dueDateIso.takeIf { it.isNotBlank() }
+        dueDate = dueDateIso.takeIf { it.isNotBlank() },
+        deletedAt = deletedAtIso?.takeIf { it.isNotBlank() },
+        deletedBy = deletedByUserId?.takeIf { it.isNotBlank() && isValidUuid(it) },
+        deleteReason = deleteReason
     )
 
     suspend fun upsertGoal(goal: SmartGoal): Result<Unit> = suspendSafeCatching {
@@ -1305,6 +1385,9 @@ class SupabaseSyncService {
                     sadaqahDisbursements = env.sadaqahDisbursements,
                     incomingInvitations = env.incomingInvitations,
                     sentInvitations = env.sentInvitations,
+                    memberIncomes = env.memberIncomes,
+                    incomingRestoreRequests = env.incomingRestoreRequests,
+                    sentRestoreRequests = env.sentRestoreRequests,
                     unchanged = false,
                     fingerprint = env.fingerprint
                 )
@@ -1495,6 +1578,18 @@ class SupabaseSyncService {
      * receive rows here; regular peers get 0 rows. Personal To-Dos are NEVER fetched!
      * Also fetches `daily_progress_logs` so Manager sees true rolled-up Goal progress (not 0%).
      */
+    suspend fun fetchMemberIncomeIfAllowed(targetUserId: String): Long? {
+        val activeClient = client ?: return null
+        if (!isValidUuid(targetUserId)) return null
+        return suspendSafeCatching {
+            activeClient.from("member_private_finances")
+                .select { filter { eq("user_id", targetUserId) } }
+                .decodeSingleOrNull<RemotePrivateFinanceDto>()
+                ?.monthlyIncomeBdt
+                ?.toLong()
+        }.getOrNull()
+    }
+
     suspend fun fetchMemberGoalsAndHabitsForManager(
         targetUserId: String
     ): Result<Triple<List<RemoteGoalDto>, List<RemoteHabitDto>, List<RemoteDailyProgressLogDto>>> = suspendSafeCatching {

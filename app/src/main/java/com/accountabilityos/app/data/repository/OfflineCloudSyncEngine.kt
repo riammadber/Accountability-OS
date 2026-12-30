@@ -342,13 +342,16 @@ internal class OfflineCloudSyncEngine(
                 "GOAL" -> {
                     when (item.operation) {
                         "MANAGER_DELETE" -> supabaseSync.managerDirectDeleteItem("GOAL", item.entityId)
-                        "SELF_DELETE" -> {
-                            if (activeCloudGroupId == null) supabaseSync.deleteGoal(item.entityId)
-                            else supabaseSync.selfDeleteUnlockedItem("GOAL", item.entityId)
-                        }
-                        "DELETE" -> {
-                            if (activeCloudGroupId == null) supabaseSync.deleteGoal(item.entityId)
-                            else supabaseSync.selfDeleteUnlockedItem("GOAL", item.entityId)
+                        "SELF_DELETE", "DELETE" -> {
+                            val rpcRes = supabaseSync.selfDeleteUnlockedItem("GOAL", item.entityId)
+                            if (rpcRes.isFailure && activeCloudGroupId == null) {
+                                val msg = rpcRes.exceptionOrNull()?.message.orEmpty()
+                                if (msg.contains("PGRST202", ignoreCase = true) ||
+                                    msg.contains("does not exist", ignoreCase = true)
+                                ) {
+                                    supabaseSync.deleteGoal(item.entityId)
+                                } else rpcRes
+                            } else rpcRes
                         }
                         else -> {
                             val g = dao.getGoalById(item.entityId)?.toDomain()
@@ -478,9 +481,12 @@ internal class OfflineCloudSyncEngine(
             } else {
                 val err = res.exceptionOrNull()
                 if (isPermanentClientError(err)) {
-                    // Drop permanently invalid outbox item (e.g., deleted parent FK or RLS locked)
-                    // so it NEVER blocks remaining items or freezes cloud Pull!
+                    // Drop permanently invalid outbox item (e.g., deleted parent FK or RLS locked),
+                    // AND invalidate fingerprint cache so Step 5 ALWAYS pulls true server state
+                    // (eliminating silent "ghost deletes" where local disappears but cloud retains the row!).
                     dao.deleteOutboxItemById(item.id)
+                    lastSnapshotFingerprint = null
+                    processedCount++
                 } else {
                     if (firstTransientError == null) firstTransientError = err
                 }
@@ -566,10 +572,17 @@ internal class OfflineCloudSyncEngine(
                     .firstOrNull { it.userId == authUid && it.status == MemberStatus.ACTIVE.name }
                     ?.groupId
                 if (localGroupId != null) {
-                    val (freshWeeklyPct, freshMonthlyPct) = computeFreshProgressPercentages()
-                    val progressKey = "$localGroupId|$freshWeeklyPct|$freshMonthlyPct"
+                    val metrics = computeFreshProgressPercentages()
+                    val progressKey = "$localGroupId|${metrics.weeklyOverallPercent}|${metrics.monthlyOverallPercent}|${metrics.goalCompletionPercent}|${metrics.habitCompletionPercent}"
                     if (progressKey != lastPushedProgressKey) {
-                        if (supabaseSync.syncMyProgressPercentages(localGroupId, freshWeeklyPct, freshMonthlyPct).isSuccess) {
+                        if (supabaseSync.syncMyProgressPercentages(
+                                groupId = localGroupId,
+                                weeklyPct = metrics.weeklyOverallPercent,
+                                monthlyPct = metrics.monthlyOverallPercent,
+                                goalPct = metrics.goalCompletionPercent,
+                                habitPct = metrics.habitCompletionPercent
+                            ).isSuccess
+                        ) {
                             lastPushedProgressKey = progressKey
                             lastSnapshotFingerprint = null // next pull sees updated %
                         }
@@ -614,6 +627,7 @@ internal class OfflineCloudSyncEngine(
         }
 
         val overridesByMember = snap.featureOverrides.groupBy { it.groupMemberId }
+        val incomesByUserId = snap.memberIncomes.associate { it.userId to it.monthlyIncomeBdt.toLong() }
         val existingMembersById = dao.observeVisibleGroupMembers().first().associateBy { it.id }
 
         // Build ancestor-aware blocked goal IDs so transient delete of a root goal does NOT resurrect children
@@ -658,7 +672,8 @@ internal class OfflineCloudSyncEngine(
                         featureOverrides = ovMap,
                         trialStartDateIso = rm.trialStartDate,
                         trialEndDateIso = rm.trialEndDate,
-                        programStartDateIso = rm.programStartDate
+                        programStartDateIso = rm.programStartDate,
+                        visibleMonthlyIncomeBdt = incomesByUserId[rm.userId]
                     ).toEntity()
                 }
                 dao.deleteAllMembers()
@@ -676,8 +691,8 @@ internal class OfflineCloudSyncEngine(
                 dao.clearGroupIdOnScheduleSlots(authUid)
             }
 
-            // Reconcile Goals (upsert remote + hydrate parentGoalTitle + prune deleted goals)
-            val existingLocalGoals = dao.observeGoals().first().map { it.toDomain() }
+            // Reconcile Goals (active + archived soft-deleted goals; keep logs for archived goals so Undo restores progress!)
+            val existingLocalGoals = dao.getAllGoalsRaw().map { it.toDomain() }
             val existingLocalGoalsById = existingLocalGoals.associateBy { it.id }
             val remoteGoalIds = snap.myGoals.map { it.id }.toSet()
             existingLocalGoals
@@ -949,6 +964,49 @@ internal class OfflineCloudSyncEngine(
             if (allInvitations.isNotEmpty()) {
                 dao.upsertGroupInvitations(allInvitations)
             }
+
+            // Reconcile Pending Goal Restore (Undo) Requests
+            val incomingRestoreEntities = snap.incomingRestoreRequests
+                .filter { it.status == "PENDING" }
+                .map { rr ->
+                    GoalRestoreRequest(
+                        id = rr.id,
+                        groupId = rr.groupId,
+                        goalId = rr.goalId,
+                        goalTitle = rr.goalTitle,
+                        goalHorizon = runCatching { GoalHorizon.valueOf(rr.goalHorizon) }.getOrDefault(GoalHorizon.WEEKLY),
+                        targetUserId = rr.targetUserId,
+                        requestedByUserId = rr.requestedByUserId,
+                        requestedByName = rr.requestedByName,
+                        reason = rr.reason,
+                        status = rr.status,
+                        createdAtIso = rr.createdAt,
+                        isIncoming = true
+                    ).toEntity()
+                }
+            val sentRestoreEntities = snap.sentRestoreRequests
+                .filter { it.status == "PENDING" && it.targetUserId != authUid }
+                .map { rr ->
+                    GoalRestoreRequest(
+                        id = rr.id,
+                        groupId = rr.groupId,
+                        goalId = rr.goalId,
+                        goalTitle = rr.goalTitle,
+                        goalHorizon = runCatching { GoalHorizon.valueOf(rr.goalHorizon) }.getOrDefault(GoalHorizon.WEEKLY),
+                        targetUserId = rr.targetUserId,
+                        requestedByUserId = rr.requestedByUserId,
+                        requestedByName = rr.requestedByName,
+                        reason = rr.reason,
+                        status = rr.status,
+                        createdAtIso = rr.createdAt,
+                        isIncoming = false
+                    ).toEntity()
+                }
+            dao.deleteAllGoalRestoreRequests()
+            val allRestoreRequests = incomingRestoreEntities + sentRestoreEntities
+            if (allRestoreRequests.isNotEmpty()) {
+                dao.upsertGoalRestoreRequests(allRestoreRequests)
+            }
         }
 
         // 6. Compute & push TRUE post-reconciliation Weekly %, Monthly %, Goal % & Habit % (only if changed!)
@@ -1048,7 +1106,10 @@ internal fun RemoteGoalDto.toDomainGoal(): SmartGoal = SmartGoal(
     startDateIso = startDate,
     dueDateIso = dueDate.orEmpty(),
     reflection = GoalReflection(whyImportant = whyImportant),
-    isDefaultSeed = false
+    isDefaultSeed = false,
+    deletedAtIso = deletedAt,
+    deletedByUserId = deletedBy,
+    deleteReason = deleteReason
 )
 
 internal fun RemoteScheduleSlotDto.toDomainSlot(): WeeklyScheduleSlot {

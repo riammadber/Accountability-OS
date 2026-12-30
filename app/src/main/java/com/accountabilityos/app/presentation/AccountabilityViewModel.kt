@@ -66,6 +66,8 @@ data class AccountabilityUiState(
     val deletionRequests: List<DeletionRequest> = emptyList(),
     val incomingGroupInvitations: List<GroupInvitation> = emptyList(),
     val sentGroupInvitations: List<GroupInvitation> = emptyList(),
+    val incomingGoalRestoreRequests: List<GoalRestoreRequest> = emptyList(),
+    val sentGoalRestoreRequests: List<GoalRestoreRequest> = emptyList(),
     val encouragedSubmissionIds: Set<String> = emptySet(),
     val unlockedFeatures: Set<UnlockableFeature> = UnlockableFeature.entries.toSet(),
     val isLiveSupabaseSync: Boolean = false,
@@ -220,16 +222,27 @@ class AccountabilityViewModel(
         val isRecoveryReady: Boolean,
         val deepLinkError: AuthDeepLinkErrorEvent?,
         val incomingInvitations: List<GroupInvitation>,
-        val sentInvitations: List<GroupInvitation>
+        val sentInvitations: List<GroupInvitation>,
+        val incomingRestoreRequests: List<GoalRestoreRequest> = emptyList(),
+        val sentRestoreRequests: List<GoalRestoreRequest> = emptyList()
     )
 
     private val authSignalsStream = combine(
-        repository.observePendingPasswordRecovery(),
-        repository.observeAuthDeepLinkError(),
-        repository.observeIncomingGroupInvitations(),
-        repository.observeSentGroupInvitations()
-    ) { isRecoveryReady, deepLinkError, incomingInvitations, sentInvitations ->
-        AuthSignalsBundle(isRecoveryReady, deepLinkError, incomingInvitations, sentInvitations)
+        combine(
+            repository.observePendingPasswordRecovery(),
+            repository.observeAuthDeepLinkError(),
+            repository.observeIncomingGroupInvitations(),
+            repository.observeSentGroupInvitations()
+        ) { isRecoveryReady, deepLinkError, incomingInvitations, sentInvitations ->
+            AuthSignalsBundle(isRecoveryReady, deepLinkError, incomingInvitations, sentInvitations)
+        },
+        repository.observeIncomingGoalRestoreRequests(),
+        repository.observeSentGoalRestoreRequests()
+    ) { base, incomingRestores, sentRestores ->
+        base.copy(
+            incomingRestoreRequests = incomingRestores,
+            sentRestoreRequests = sentRestores
+        )
     }
 
     val uiState: StateFlow<AccountabilityUiState> = combine(
@@ -305,6 +318,8 @@ class AccountabilityViewModel(
             deletionRequests = secondary.deletionRequests,
             incomingGroupInvitations = authSignals.incomingInvitations,
             sentGroupInvitations = authSignals.sentInvitations,
+            incomingGoalRestoreRequests = authSignals.incomingRestoreRequests,
+            sentGoalRestoreRequests = authSignals.sentRestoreRequests,
             encouragedSubmissionIds = extras.encouragedIds,
             unlockedFeatures = evaluateFeatureAccess.unlockedFeaturesFor(core.group, meMember),
             isLiveSupabaseSync = repository.isLiveSupabaseConfigured(),
@@ -1930,9 +1945,65 @@ class AccountabilityViewModel(
     fun notifyPeerProgressLocked() {
         viewModelScope.launch {
             emitLocalized(
-                "সদস্যদের বিস্তারিত গোল ও অভ্যাস বর্তমানে লক করা আছে। ম্যানেজার আনলক করলে দেখতে পারবেন।",
-                "Detailed peer goals & habits are locked. Ask a Manager to unlock peer visibility."
+                "সদস্যদের গোল ও অভ্যাস দেখা বর্তমানে বন্ধ (OFF) আছে। ম্যানেজার চালু করলে সবাই (ম্যানেজার সহ) দেখতে পারবেন।",
+                "Goal & habit visibility is currently OFF. When a Manager turns it ON, everyone (incl. Manager) can view."
             )
+        }
+    }
+
+    fun requestGoalRestore(goalId: String, targetUserId: String, reason: String) {
+        viewModelScope.launch {
+            repository.requestGoalRestore(goalId, targetUserId, reason)
+                .onSuccess {
+                    emitLocalized(
+                        "Undo অনুরোধ মেম্বারের কাছে পাঠানো হয়েছে ✓",
+                        "Undo request sent to the member ✓"
+                    )
+                    _uiOverlay.value.inspectedMemberSnapshot?.let { snap ->
+                        if (snap.member.userId == targetUserId) {
+                            _uiOverlay.update {
+                                it.copy(
+                                    inspectedMemberSnapshot = snap.copy(
+                                        pendingRestoreGoalIds = snap.pendingRestoreGoalIds + goalId
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                .onFailure { _snackbarEvents.emit(friendlyError(it, "Undo অনুরোধ পাঠানো যায়নি")) }
+        }
+    }
+
+    fun respondToGoalRestoreRequest(requestId: String, accept: Boolean) {
+        viewModelScope.launch {
+            repository.respondToGoalRestoreRequest(requestId, accept)
+                .onSuccess {
+                    emitLocalized(
+                        if (accept) "গোলটি আপনার তালিকায় পুনরায় যোগ হয়েছে ✓" else "Undo অনুরোধ প্রত্যাখ্যান করা হয়েছে",
+                        if (accept) "Goal restored to your list ✓" else "Undo request declined"
+                    )
+                }
+                .onFailure { _snackbarEvents.emit(friendlyError(it, "অনুরোধ প্রক্রিয়াকরণ ব্যর্থ")) }
+        }
+    }
+
+    fun cancelGoalRestoreRequest(requestId: String, goalId: String) {
+        viewModelScope.launch {
+            repository.cancelGoalRestoreRequest(requestId)
+                .onSuccess {
+                    emitLocalized("Undo অনুরোধ বাতিল করা হয়েছে", "Undo request cancelled")
+                    _uiOverlay.value.inspectedMemberSnapshot?.let { snap ->
+                        _uiOverlay.update {
+                            it.copy(
+                                inspectedMemberSnapshot = snap.copy(
+                                    pendingRestoreGoalIds = snap.pendingRestoreGoalIds - goalId
+                                )
+                            )
+                        }
+                    }
+                }
+                .onFailure { _snackbarEvents.emit(friendlyError(it, "বাতিল করা যায়নি")) }
         }
     }
 
