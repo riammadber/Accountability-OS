@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --color-emerald-gf: #0B6B53;
+  --color-emerald-gf-dark: #074E3C;
+  --color-emerald-gf-soft: #E5F4EE;
+  --color-mint-surface: #EBF6F2;
+  --color-alabaster: #F2FAF7;
+  --color-surface-container: #E8F3EE;
+  --color-card-border: #DCE9E3;
+  --color-ink: #181C1A;
+  --color-slate-warm: #5C6460;
+  --color-gold-gf: #C8922A;
+  --color-gold-gf-soft: #F7EDDA;
+  --color-crimson-gf: #B91C1C;
+  --color-crimson-gf-soft: #FEE2E2;
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  font-family: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  background-color: #F2FAF7;
+  color: #181C1A;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: #F2FAF7;
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.card-gf {
+  background: #ffffff;
+  border: 1px solid #dce9e3;
+  border-radius: 1.25rem;
+  box-shadow: 0 1px 2px rgba(11, 107, 83, 0.04), 0 6px 18px rgba(11, 107, 83, 0.03);
+}
+
+.hero-gf {
+  background: linear-gradient(145deg, #0b6b53 0%, #074e3c 100%);
+  border-radius: 1.5rem;
+  box-shadow: 0 12px 28px rgba(7, 78, 60, 0.22);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

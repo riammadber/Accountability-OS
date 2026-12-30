@@ -39,3 +39,12 @@ output-metadata.json
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Web App (GoalFlow Website / Vercel)
+website/node_modules/
+website/dist/
+website/.vercel/
+website/.vite/
+website/.env
+website/.env.local
+website/.env.*.local
